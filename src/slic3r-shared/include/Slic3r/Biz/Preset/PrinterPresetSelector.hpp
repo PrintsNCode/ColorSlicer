@@ -22,6 +22,12 @@ public:
     static PreferredMaterialTypes
     connect_material_types(const nlohmann::json& printer_json, size_t slot_count);
 
+    /// ColorSlicer: colors ("#RRGGBB") of the materials loaded in the Connect printer for the
+    /// first @p slot_count material slots, from material.primary_color.color_rgba.
+    /// An empty string for a slot that reports no color.
+    static std::vector<std::string>
+    connect_material_colors(const nlohmann::json& printer_json, size_t slot_count);
+
     /// Warns about material slots whose selected material preset doesn't have the type from
     /// @p material_types.
     void warn_material_mismatches(const PreferredMaterialTypes& material_types);

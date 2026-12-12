@@ -77,6 +77,8 @@ private:
     void update_tools_visibility();
     void update_extruder_assignment_visibility();
     void refresh_print_combobox_label_color();
+    void refresh_delete_print_button();
+    void delete_selected_print_preset();
     void refresh_tools_comboboxes_label_colors();
 
 private:
@@ -108,6 +110,11 @@ private:
     Biz::UnsharedPointer<DirtyExtruderAssignmentFilter> m_dirty_extruder_assignments;
 
     Yoga::LayoutButton* m_settings_set_btn{nullptr};
+    /// ColorSlicer: deletes the selected user print preset.
+    Yoga::LayoutButton* m_delete_print_btn{nullptr};
+    /// ColorSlicer: folds the per-extruder print presets.
+    Yoga::LayoutButton* m_tools_toggle_btn{nullptr};
+    bool m_tools_collapsed{false};
     Yoga::LayoutButton* m_print_mode_btn{nullptr};
     Yoga::LayoutButton* m_extruder_assignment_btn{nullptr};
     Yoga::ScrollArea* m_content_area{nullptr};

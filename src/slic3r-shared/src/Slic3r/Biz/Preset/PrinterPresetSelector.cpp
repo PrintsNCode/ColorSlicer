@@ -9,6 +9,7 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 
 namespace Slic3r::Biz::Preset {
@@ -58,6 +59,99 @@ PreferredMaterialTypes PrinterPresetSelector::connect_material_types(
         }
     }
     return material_types;
+}
+
+namespace {
+
+// "#rrggbb" or "#rrggbbaa" (Connect sends the alpha too) to "#RRGGBB", empty if not a color.
+std::string normalized_rgb(const std::string& text)
+{
+    if ((text.size() != 7 && text.size() != 9) || text.front() != '#') {
+        return {};
+    }
+    std::string rgb = text.substr(0, 7);
+    for (size_t i = 1; i < rgb.size(); ++i) {
+        const char c = rgb[i];
+        if (!std::isxdigit(static_cast<unsigned char>(c))) {
+            return {};
+        }
+        rgb[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return rgb;
+}
+
+// First "#RRGGBB(AA)" string under a key that names a color ("color", "color_rgba", "primary_color",
+// "hex"...), depth first in document order. Secondary colors of multicolor filaments come after.
+std::string find_color(const nlohmann::json& node)
+{
+    if (node.is_object()) {
+        for (const auto& [key, value] : node.items()) {
+            std::string lower = key;
+            for (char& c : lower)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const bool color_key = lower.find("color") != std::string::npos
+                || lower.find("colour") != std::string::npos || lower == "hex" || lower == "rgb";
+            if (color_key && lower.find("secondary") == std::string::npos && value.is_string()) {
+                if (std::string rgb = normalized_rgb(value.get<std::string>()); !rgb.empty())
+                    return rgb;
+            }
+        }
+        for (const auto& [key, value] : node.items()) {
+            if (key.find("secondary") != std::string::npos)
+                continue;
+            if (value.is_object() || value.is_array()) {
+                if (std::string rgb = find_color(value); !rgb.empty())
+                    return rgb;
+            }
+        }
+    } else if (node.is_array()) {
+        for (const auto& value : node) {
+            if (std::string rgb = find_color(value); !rgb.empty())
+                return rgb;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+std::vector<std::string> PrinterPresetSelector::connect_material_colors(
+    const nlohmann::json& printer_json,
+    size_t slot_count
+)
+{
+    std::vector<std::string> colors(slot_count);
+    if (!printer_json.contains("tools") || !printer_json["tools"].is_object()) {
+        return colors;
+    }
+
+    for (const auto& [tool_key, tool_json] : printer_json["tools"].items()) {
+        size_t slot_idx = 0;
+        const auto [ptr, ec] =
+            std::from_chars(tool_key.data(), tool_key.data() + tool_key.size(), slot_idx);
+        if (ec != std::errc{} || ptr != tool_key.data() + tool_key.size()
+            || slot_idx >= slot_count)
+        {
+            continue;
+        }
+        if (!tool_json.is_object() || !tool_json.contains("material_package_instance")) {
+            continue;
+        }
+        const nlohmann::json& mpi = tool_json["material_package_instance"];
+        // The documented place first: package.material.primary_color.color_rgba.
+        const nlohmann::json* node = &mpi;
+        for (const char* key : {"package", "material", "primary_color", "color_rgba"}) {
+            node = node != nullptr && node->is_object() && node->contains(key) ? &(*node)[key] : nullptr;
+        }
+        if (node != nullptr && node->is_string()) {
+            colors[slot_idx] = normalized_rgb(node->get<std::string>());
+        }
+        // Otherwise any color the material carries: a spool set by hand, another material type...
+        if (colors[slot_idx].empty()) {
+            colors[slot_idx] = find_color(mpi);
+        }
+    }
+    return colors;
 }
 
 void PrinterPresetSelector::warn_material_mismatches(const PreferredMaterialTypes& material_types)

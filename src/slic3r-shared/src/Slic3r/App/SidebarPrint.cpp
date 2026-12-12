@@ -10,6 +10,8 @@
 #include "Slic3r/App/Navigator.hpp"
 #include "Slic3r/App/PrintSettingsDialog.hpp"
 #include "Slic3r/App/PrintModeDialog.hpp"
+#include "Slic3r/App/AppServices.hpp"
+#include "Slic3r/App/IDialogManager.hpp"
 
 #include "Slic3r/App/Config/PrintToolFavoritesItem.hpp"
 #include "Slic3r/App/Config/ToolToFeatureDialog.hpp"
@@ -23,6 +25,7 @@
 #include <Slic3r/Log.hpp>
 
 #include <imgui/imgui.h>
+#include <fmt/format.h>
 
 using namespace Slic3r::App::Yoga;
 using namespace Slic3r::App::Render;
@@ -124,6 +127,37 @@ SidebarPrint::SidebarPrint(Biz::ProjectInteractor& project_interactor, Navigator
         );
     };
 
+    m_delete_print_btn =
+        layer_height_row->emplace_back<LayoutButton>(std::string{}, Render::Icon::DeleteBtnIcon);
+    m_delete_print_btn->set_object_name("DeletePrintPresetButton");
+    m_delete_print_btn->set_height(24_fpx);
+    m_delete_print_btn->set_self_align(YGAlignCenter);
+    m_delete_print_btn->set_background_color(Platform::Color::ButtonTransparent);
+    // TRN ColorSlicer tooltip of the button next to the print preset.
+    m_delete_print_btn->set_tooltip(Biz::_u8L("Delete this user print preset"));
+    m_delete_print_btn->callbacks().action = [this]() { delete_selected_print_preset(); };
+    refresh_delete_print_button();
+
+    // ColorSlicer: header that folds the per-extruder print presets.
+    m_tools_toggle_btn = m_content_area->emplace_back<LayoutButton>(
+        // TRN ColorSlicer: header of the list of print presets of every extruder, it folds the list.
+        Biz::_u8L("Extruder print presets"),
+        Render::Icon::ChevronRight
+    );
+    m_tools_toggle_btn->set_object_name("ToolPresetsToggleButton");
+    m_tools_toggle_btn->set_flex_shrink(0);
+    m_tools_toggle_btn->set_content_padding(4_fpx);
+    m_tools_toggle_btn->set_content_gap(6_fpx);
+    m_tools_toggle_btn->set_content_justify_content(YGJustifyFlexStart);
+    m_tools_toggle_btn->set_background_color(Platform::Color::ButtonTransparent);
+    m_tools_toggle_btn->set_checkable(true);
+    m_tools_toggle_btn->set_checked(true);
+    m_tools_toggle_btn->callbacks().action = [this]()
+    {
+        m_tools_collapsed = !m_tools_toggle_btn->checked();
+        update_tools_visibility();
+    };
+
     m_tool_head_list_view = m_content_area->emplace_back<ToolHeadListView>(
         Yoga::ViewFactory<
             SidebarToolHeadRow,
@@ -214,7 +248,40 @@ void SidebarPrint::update_tools_visibility()
         )
             .value_or(false);
 
-    m_tool_head_list_view->set_visible(is_multi_extruder);
+    m_tools_toggle_btn->set_visible(is_multi_extruder);
+    m_tool_head_list_view->set_visible(is_multi_extruder && !m_tools_collapsed);
+}
+
+void SidebarPrint::refresh_delete_print_button()
+{
+    if (m_delete_print_btn != nullptr) {
+        m_delete_print_btn->set_enabled(m_project_interactor.preset_interactor().is_selected_print_preset_user());
+    }
+}
+
+void SidebarPrint::delete_selected_print_preset()
+{
+    auto& presets = m_project_interactor.preset_interactor();
+    const int index = static_cast<int>(presets.print_presets().selected_index());
+    if (index < 0 || static_cast<size_t>(index) >= presets.print_presets().items().size()
+        || !presets.is_selected_print_preset_user())
+    {
+        return;
+    }
+    const Biz::Preset::PresetItem item = presets.print_presets().items().at(static_cast<size_t>(index));
+    AppServices::instance().dialog_manager().show_yesno_dialog(
+        // TRN ColorSlicer dialog title.
+        Biz::_u8L("Delete print preset"),
+        // TRN ColorSlicer. {} is the name of a user print preset.
+        fmt::format(fmt::runtime(Biz::_u8L("Delete the print preset \"{}\"? This cannot be undone.")), item.name),
+        [this, id = item.id](bool yes)
+        {
+            if (yes && m_project_interactor.preset_interactor().delete_user_print_preset(id)) {
+                refresh_delete_print_button();
+                refresh_print_combobox_label_color();
+            }
+        }
+    );
 }
 
 void SidebarPrint::update_extruder_assignment_visibility()
@@ -308,6 +375,7 @@ void SidebarPrint::on_preset_selection_changed(
             break;
         case Biz::Preset::PresetItemType::PrintPreset:
             refresh_print_combobox_label_color();
+            refresh_delete_print_button();
             break;
         case Biz::Preset::PresetItemType::ToolPrintPreset:
             refresh_tools_comboboxes_label_colors();
@@ -345,6 +413,7 @@ void SidebarPrint::on_preset_value_changed(
 void SidebarPrint::on_preset_bundles_reloaded()
 {
     refresh_print_combobox_label_color();
+    refresh_delete_print_button();
     refresh_tools_comboboxes_label_colors();
 }
 

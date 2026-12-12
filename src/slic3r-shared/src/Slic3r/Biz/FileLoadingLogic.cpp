@@ -1344,10 +1344,15 @@ std::vector<unsigned> map_colors_to_extruders(
         }
 
     std::vector<unsigned> result(file_colors.size(), 1);
+    if (targets.empty()) {
+        for (size_t i = 0; i < file_colors.size(); ++i)
+            result[i] = static_cast<unsigned>(std::min<size_t>(i + 1, std::max<size_t>(slot_count, 1)));
+        return result;
+    }
+    const Format::ColorImport::TargetAssignment assignment =
+        Format::ColorImport::assign_to_targets(file_colors, {}, targets);
     for (size_t i = 0; i < file_colors.size(); ++i)
-        result[i] = targets.empty() ?
-            static_cast<unsigned>(std::min<size_t>(i + 1, std::max<size_t>(slot_count, 1))) :
-            extruder_of_target[Format::ColorImport::nearest_index(file_colors[i], targets)];
+        result[i] = extruder_of_target[assignment.target_of_file_color[i] - 1];
     return result;
 }
 
@@ -1384,6 +1389,88 @@ void apply_imported_colors(Domain::Project& project, Domain::ConfigContainer& co
     }
 
     remap_model_extruders(project.model(), plan.extruder_of_file_color);
+}
+
+std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_count)
+{
+    std::vector<bool> used(slot_count, false);
+    const auto mark = [&used](int extruder) {
+        const int e = extruder <= 0 ? 1 : extruder;
+        if (static_cast<size_t>(e) <= used.size())
+            used[static_cast<size_t>(e) - 1] = true;
+    };
+    for (const ModelObject* object : model.objects) {
+        if (object == nullptr)
+            continue;
+        const ConfigItem* object_extruder = object->object_settings.items.find("extruder");
+        const int object_e = object_extruder ? object_extruder->get<int>() : 0;
+        for (const ModelVolume* volume : object->volumes) {
+            if (volume == nullptr || !volume->is_model_part())
+                continue;
+            const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
+            mark(v.has_value() && v->get<int>() > 0 ? v->get<int>() : object_e);
+            if (volume->is_mm_painted()) {
+                const std::vector<bool>& states = volume->mm_segmentation_facets.get_data().used_states;
+                for (size_t s = 1; s < states.size() && s <= slot_count; ++s)
+                    if (states[s])
+                        used[s - 1] = true;
+            }
+        }
+    }
+    return used;
+}
+
+std::vector<std::string> apply_imported_colors_to_loaded(
+    Domain::Project& project,
+    Domain::ConfigContainer& config_container,
+    const std::vector<std::string>& loaded_hex_colors
+)
+{
+    // The colors of the file become the colors of the extruders, as without a printer...
+    apply_imported_colors(project, config_container);
+
+    const bool any_loaded = std::ranges::any_of(loaded_hex_colors, [](const std::string& c) { return !c.empty(); });
+    ConfigItem* item = config_container.project_settings().items.find("extruder_colour");
+    if (!any_loaded || item == nullptr || config_container.print_technology() != Domain::PrinterTechnology::FFF)
+        return {};
+
+    // ...then they are arranged around the filaments loaded in the printer (see ColorImport::plan_slots()).
+    const std::vector<std::string> hex = item->get<std::vector<std::string>>();
+    const size_t slot_count            = hex.size();
+    std::vector<Format::ColorImport::Rgba> current(slot_count);
+    std::vector<std::optional<Format::ColorImport::Rgba>> loaded(slot_count);
+    for (size_t i = 0; i < slot_count; ++i) {
+        current[i] = Format::ColorImport::parse_color(hex[i]).value_or(Format::ColorImport::Rgba{});
+        if (i < loaded_hex_colors.size() && !loaded_hex_colors[i].empty())
+            loaded[i] = Format::ColorImport::parse_color(loaded_hex_colors[i]);
+    }
+    const Format::ColorImport::SlotPlan plan =
+        Format::ColorImport::plan_slots(current, used_extruders(project.model(), slot_count), loaded);
+
+    remap_model_extruders(project.model(), plan.new_slot_of_old);
+    std::vector<std::string> colors;
+    for (const auto& c : plan.slot_colors)
+        colors.push_back(Format::ColorImport::to_hex(c));
+    item->set(colors);
+
+    std::vector<std::string> messages;
+    if (!plan.to_load.empty()) {
+        std::string list;
+        for (const size_t j : plan.to_load)
+            list += (list.empty() ? "" : ", ") + fmt::format("{} {}", j + 1, colors[j]);
+        // TRN ColorSlicer notification. {} is a list like "5 #FFFFFF, 7 #FEC600" (extruder and color).
+        messages.push_back(fmt::format(fmt::runtime(Biz::_u8L("Load these filaments: {}.")), list));
+    }
+    for (const size_t i : plan.merged) {
+        messages.push_back(fmt::format(
+            // TRN ColorSlicer. 1st {} color, 2nd {} extruder number, 3rd {} its color, all as #RRGGBB.
+            fmt::runtime(Biz::_u8L("{} does not fit: it would print with extruder {} ({}).")),
+            Format::ColorImport::to_hex(current[i]),
+            plan.new_slot_of_old[i],
+            colors[plan.new_slot_of_old[i] - 1]
+        ));
+    }
+    return messages;
 }
 
 namespace {

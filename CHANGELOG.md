@@ -1,0 +1,23 @@
+# ColorSlicer changelog
+
+Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
+Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
+
+## v3.0.0-alpha15-colorslicer.2 (2026-12-12)
+Based on PrusaSlicer 3.0.0-alpha15. Head colors synced from Prusa Connect for any material, model colors
+rearranged to the loaded filaments without losing painting (per printer group), question only when colors
+do not fit, *Discard all* in the unsaved-changes dialog, delete user print presets, collapsible extruder
+print presets list, complete Spanish translation. [Notes](doc/releases/v3.0.0-alpha15-colorslicer.2.md)
+
+## v3.0.0-alpha15-colorslicer.1
+Update to PrusaSlicer 3.0.0-alpha15 keeping every ColorSlicer feature. macOS .dmg and Windows .zip.
+
+## v3.0.0-alpha14-colorslicer.1
+Update to PrusaSlicer 3.0.0-alpha14. Colors and print settings from foreign 3MF files (Bambu Studio, OrcaSlicer,
+Anycubic Slicer Next, MakerWorld), colors from OBJ files, Windows build on GitHub Actions.
+
+## v3.0.0-alpha12-colorslicer.2
+First Windows build (portable .zip) next to the macOS .dmg.
+
+## v3.0.0-alpha12-colorslicer.1
+First ColorSlicer release (macOS, Apple Silicon): colors and print settings kept from foreign 3MF files.

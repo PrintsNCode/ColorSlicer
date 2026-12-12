@@ -158,6 +158,9 @@ std::string MenuBuilder::item_name_translated(UniversalMenuItemName menu_item_na
                 case MenuItemName::PresetReposManagement:
                     // TRN Main menu item. Opens the preset sources and updates dialog.
                     return Biz::_u8L("Preset sources & updates");
+                case MenuItemName::SyncPrinterColors:
+                    // TRN Main menu item (ColorSlicer). Copies the filament colors of the selected Prusa Connect printer to the extruders.
+                    return Biz::_u8L("Sync colors from printer");
                 case MenuItemName::ArrangeBed:
                     return Biz::_u8L("Arrange bed");
                 case MenuItemName::ArrangeSelectionBed:

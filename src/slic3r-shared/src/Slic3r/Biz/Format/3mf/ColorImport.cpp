@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -380,6 +381,228 @@ ExtruderPlan plan_extruders(
                 static_cast<unsigned>(nearest_index(file_colors[i], plan.extruder_colors) + 1);
     }
 
+    return plan;
+}
+
+TargetAssignment assign_to_targets(
+    const std::vector<Rgba>& file_colors, const std::vector<bool>& used, const std::vector<Rgba>& targets
+)
+{
+    TargetAssignment result;
+    result.target_of_file_color.assign(file_colors.size(), 0);
+    if (targets.empty() || file_colors.empty())
+        return result;
+
+    std::vector<Lab> target_lab(targets.size());
+    for (std::size_t t = 0; t < targets.size(); ++t)
+        target_lab[t] = to_lab(targets[t]);
+    std::vector<Lab> file_lab(file_colors.size());
+    for (std::size_t i = 0; i < file_colors.size(); ++i)
+        file_lab[i] = to_lab(file_colors[i]);
+    const auto distance = [&](std::size_t i, std::size_t t) {
+        return std::sqrt(double(lab_distance_sq(file_lab[i], target_lab[t])));
+    };
+    const auto nearest = [&](std::size_t i) {
+        std::size_t best = 0;
+        for (std::size_t t = 1; t < targets.size(); ++t)
+            if (distance(i, t) < distance(i, best))
+                best = t;
+        return best;
+    };
+
+    std::vector<std::size_t> used_colors;
+    for (std::size_t i = 0; i < file_colors.size(); ++i)
+        if (i >= used.size() || used[i])
+            used_colors.push_back(i);
+
+    // Up to 16 targets: exact minimum-cost assignment by dynamic programming over the subsets of targets.
+    constexpr std::size_t MAX_EXACT_TARGETS = 16;
+    if (!used_colors.empty() && used_colors.size() <= targets.size() && targets.size() <= MAX_EXACT_TARGETS) {
+        const std::size_t n_masks = std::size_t(1) << targets.size();
+        const double inf          = std::numeric_limits<double>::infinity();
+        std::vector<double> cost(n_masks, inf);
+        std::vector<int> last_target(n_masks, -1);
+        cost[0] = 0.;
+        for (std::size_t mask = 0; mask < n_masks; ++mask) {
+            if (cost[mask] == inf)
+                continue;
+            const std::size_t k = std::size_t(std::popcount(mask));
+            if (k >= used_colors.size())
+                continue;
+            for (std::size_t t = 0; t < targets.size(); ++t) {
+                const std::size_t bit = std::size_t(1) << t;
+                if (mask & bit)
+                    continue;
+                const double c = cost[mask] + distance(used_colors[k], t);
+                if (c < cost[mask | bit]) {
+                    cost[mask | bit]        = c;
+                    last_target[mask | bit] = int(t);
+                }
+            }
+        }
+        std::size_t best_mask = 0;
+        double best_cost      = inf;
+        for (std::size_t mask = 0; mask < n_masks; ++mask)
+            if (std::size_t(std::popcount(mask)) == used_colors.size() && cost[mask] < best_cost) {
+                best_cost = cost[mask];
+                best_mask = mask;
+            }
+        for (std::size_t k = used_colors.size(), mask = best_mask; k-- > 0;) {
+            const int t = last_target[mask];
+            result.target_of_file_color[used_colors[k]] = unsigned(t + 1);
+            mask &= ~(std::size_t(1) << t);
+        }
+    }
+
+    for (std::size_t i = 0; i < file_colors.size(); ++i)
+        if (result.target_of_file_color[i] == 0)
+            result.target_of_file_color[i] = unsigned(nearest(i) + 1);
+
+    for (const std::size_t i : used_colors)
+        if (distance(i, result.target_of_file_color[i] - 1) > SUBSTITUTE_DELTA_E)
+            result.substituted.push_back(i);
+
+    return result;
+}
+
+SlotPlan plan_slots(
+    const std::vector<Rgba>& current,
+    const std::vector<bool>& used,
+    const std::vector<std::optional<Rgba>>& loaded
+)
+{
+    const std::size_t n = current.size();
+    SlotPlan plan;
+    plan.new_slot_of_old.resize(n);
+    plan.slot_colors = current;
+    for (std::size_t i = 0; i < n; ++i)
+        plan.new_slot_of_old[i] = unsigned(i + 1);
+
+    std::vector<std::size_t> known; // slots with a reported filament
+    for (std::size_t j = 0; j < n && j < loaded.size(); ++j)
+        if (loaded[j]) {
+            known.push_back(j);
+            plan.slot_colors[j] = *loaded[j];
+        }
+    std::vector<std::size_t> used_slots;
+    for (std::size_t i = 0; i < n; ++i)
+        if (i < used.size() && used[i])
+            used_slots.push_back(i);
+
+    std::vector<Lab> current_lab(n), loaded_lab(n);
+    for (std::size_t i = 0; i < n; ++i)
+        current_lab[i] = to_lab(current[i]);
+    for (const std::size_t j : known)
+        loaded_lab[j] = to_lab(*loaded[j]);
+    const auto distance = [&](std::size_t i, std::size_t j) {
+        return std::sqrt(double(lab_distance_sq(current_lab[i], loaded_lab[j])));
+    };
+
+    // 1. Used colors to matching filaments: minimum cost, leaving a color unmatched costs the threshold.
+    std::vector<int> match(n, -1);
+    if (!known.empty() && !used_slots.empty() && known.size() <= 16 && used_slots.size() <= 64) {
+        const std::size_t masks = std::size_t(1) << known.size();
+        const std::size_t u     = used_slots.size();
+        const double inf        = std::numeric_limits<double>::infinity();
+        std::vector<double> cost((u + 1) * masks, inf);
+        std::vector<int> choice((u + 1) * masks, -2);
+        cost[0] = 0.;
+        for (std::size_t k = 0; k < u; ++k)
+            for (std::size_t mask = 0; mask < masks; ++mask) {
+                const double c = cost[k * masks + mask];
+                if (c == inf)
+                    continue;
+                const std::size_t skip = (k + 1) * masks + mask;
+                if (c + MATCH_DELTA_E < cost[skip]) {
+                    cost[skip]   = c + MATCH_DELTA_E;
+                    choice[skip] = -1;
+                }
+                for (std::size_t t = 0; t < known.size(); ++t) {
+                    const std::size_t bit = std::size_t(1) << t;
+                    const double d        = distance(used_slots[k], known[t]);
+                    if ((mask & bit) || d > MATCH_DELTA_E)
+                        continue;
+                    const std::size_t next = (k + 1) * masks + (mask | bit);
+                    if (c + d < cost[next]) {
+                        cost[next]   = c + d;
+                        choice[next] = int(t);
+                    }
+                }
+            }
+        std::size_t best = 0;
+        for (std::size_t mask = 1; mask < masks; ++mask)
+            if (cost[u * masks + mask] < cost[u * masks + best])
+                best = mask;
+        for (std::size_t k = u, mask = best; k-- > 0;) {
+            const int t = choice[(k + 1) * masks + mask];
+            if (t >= 0) {
+                match[used_slots[k]] = int(known[std::size_t(t)]);
+                mask &= ~(std::size_t(1) << std::size_t(t));
+            }
+        }
+    }
+
+    std::vector<bool> taken(n, false);
+    for (const std::size_t i : used_slots)
+        if (match[i] >= 0) {
+            plan.new_slot_of_old[i] = unsigned(match[i] + 1);
+            taken[std::size_t(match[i])] = true;
+        }
+    for (const std::size_t j : known)
+        taken[j] = true; // a loaded filament is never repainted
+
+    // 2. The others to slots without a known filament, their own slot first.
+    std::vector<std::size_t> waiting;
+    for (const std::size_t i : used_slots)
+        if (match[i] < 0) {
+            if (!taken[i]) {
+                // Stays in its own slot: the filament there is unknown, maybe already the right one.
+                taken[i] = true;
+                plan.slot_colors[i] = current[i];
+            } else {
+                waiting.push_back(i);
+            }
+        }
+    for (const std::size_t i : waiting) {
+        std::size_t free = n;
+        for (std::size_t j = 0; j < n; ++j)
+            if (!taken[j] && !(j < used.size() && used[j])) {
+                free = j;
+                break;
+            }
+        if (free == n)
+            for (std::size_t j = 0; j < n; ++j)
+                if (!taken[j]) {
+                    free = j;
+                    break;
+                }
+        if (free < n) {
+            taken[free]               = true;
+            plan.new_slot_of_old[i]   = unsigned(free + 1);
+            plan.slot_colors[free]    = current[i];
+            plan.to_load.push_back(free);
+        } else {
+            plan.merged.push_back(i);
+        }
+    }
+
+    // 3. No room left: the nearest color among the slots in use.
+    for (const std::size_t i : plan.merged) {
+        std::size_t best = 0;
+        double best_d    = std::numeric_limits<double>::infinity();
+        const Lab from   = current_lab[i];
+        for (std::size_t j = 0; j < n; ++j) {
+            if (!taken[j])
+                continue;
+            const double d = std::sqrt(double(lab_distance_sq(from, to_lab(plan.slot_colors[j]))));
+            if (d < best_d) {
+                best_d = d;
+                best   = j;
+            }
+        }
+        plan.new_slot_of_old[i] = unsigned(best + 1);
+    }
+    std::sort(plan.to_load.begin(), plan.to_load.end());
     return plan;
 }
 

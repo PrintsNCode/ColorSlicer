@@ -1858,6 +1858,27 @@ void MenuCommandRegistrar::register_main_menu_config_commands()
             [this]() { m_navigator.set_modal_dialog(ModalDialog::PresetUpdater); }
         )
     );
+    // ColorSlicer: Menu -> Configuration -> Sync colors from printer
+    m_menu_manager.register_menu_item(
+        {MenuItemName::MainMenu, MenuItemName::Configuration, MenuItemName::SyncPrinterColors},
+        std::make_unique<UIItemCommand>(
+            CommandName::SyncPrinterColors,
+            [this]()
+            {
+                auto& printers = m_project_interactor.physical_printer_interactor();
+                if (printers.sync_colors_from_selected_printer() == 0) {
+                    printers.printer_preset_selector().warn(
+                        // TRN Warning (ColorSlicer) when the Connect printer sent no filament colors.
+                        Biz::_u8L("The printer did not report any filament color.")
+                    );
+                }
+            },
+            UIItemCommandExtraOpts{
+                .enabled = [this]()
+                { return m_project_interactor.physical_printer_interactor().is_connect_printer_selected(); }
+            }
+        )
+    );
 }
 
 void MenuCommandRegistrar::register_main_menu_help_commands()

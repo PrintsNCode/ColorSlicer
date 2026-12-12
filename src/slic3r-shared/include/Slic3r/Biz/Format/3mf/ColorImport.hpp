@@ -142,4 +142,71 @@ ExtruderPlan plan_extruders(
     const std::vector<Rgba>& file_colors, const std::vector<bool>& used, std::size_t slot_count
 );
 
+/// Colors farther apart than this (CIE76 delta E) are reported as a substitution: the file asks for a
+/// color that is not loaded. Two shades of the same filament color stay well below it.
+inline constexpr double SUBSTITUTE_DELTA_E = 20.;
+
+/// plan_slots(): a color of the model goes to a loaded filament up to this distance (CIE76 delta E),
+/// so two clearly different shades of one color (a dark red model, a bright red spool) still pair,
+/// while neighbouring colors (orange and red, about 40) do not.
+inline constexpr double MATCH_DELTA_E = 35.;
+
+struct TargetAssignment
+{
+    /// For every color of the file: index + 1 of the target that prints it (0 when there is no target).
+    std::vector<unsigned> target_of_file_color;
+    /// Used file colors printed with a clearly different target color (see SUBSTITUTE_DELTA_E).
+    std::vector<std::size_t> substituted;
+};
+
+/**
+ * Prints the colors of a file with fixed target colors (e.g. the filaments loaded in the printer),
+ * without changing the targets.
+ *
+ * Distances are measured in CIE Lab. While the used colors are not more than the targets, every used
+ * color gets a target of its own and the sum of the distances is the smallest possible (two blues
+ * never share an extruder while another blue is free). With more used colors than targets, or for
+ * colors the geometry does not use, every color takes its nearest target.
+ *
+ * @param used Which of the colors the geometry uses. Colors past its end count as used.
+ */
+TargetAssignment assign_to_targets(
+    const std::vector<Rgba>& file_colors, const std::vector<bool>& used, const std::vector<Rgba>& targets
+);
+
+struct SlotPlan
+{
+    /// For every current slot: the slot (1-based) that prints it from now on.
+    std::vector<unsigned> new_slot_of_old;
+    /// Color of every slot after the plan.
+    std::vector<Rgba> slot_colors;
+    /// Slots (0-based) without a known filament that received a color moved there: load that filament.
+    std::vector<std::size_t> to_load;
+    /// Current slots (0-based) whose color found neither a matching filament nor a free slot: they
+    /// print with the nearest slot color from now on.
+    std::vector<std::size_t> merged;
+};
+
+/**
+ * ColorSlicer: arranges the colors a model uses over the slots of a printer of which only some
+ * report the filament they hold.
+ *
+ * - Slots with a known filament (@p loaded) keep it. A used color that matches one of them
+ *   (delta E <= MATCH_DELTA_E) moves there; the matching is a minimum-cost assignment, every
+ *   filament takes at most one color.
+ * - Every other used color goes to a slot without a known filament, its own slot first, and that
+ *   slot shows the color to load.
+ * - Only when the colors do not fit, the remaining ones join the nearest slot color (merged).
+ * Unused slots keep their number.
+ *
+ * @param current Color of every slot now: the colors the model was made for.
+ * @param used    Which slots the model uses.
+ * @param loaded  Filament reported by every slot, nullopt when unknown.
+ */
+SlotPlan plan_slots(
+    const std::vector<Rgba>& current,
+    const std::vector<bool>& used,
+    const std::vector<std::optional<Rgba>>& loaded
+);
+
 } // namespace Slic3r::Biz::Format::ColorImport

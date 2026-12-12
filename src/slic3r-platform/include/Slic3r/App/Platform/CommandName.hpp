@@ -102,6 +102,7 @@ struct CommandName
 
     static constexpr const char* OnlinePresetUpdate = "online-preset-update";
     static constexpr const char* PresetReposManagement = "preset-repos-management";
+    static constexpr const char* SyncPrinterColors     = "sync-printer-colors"; // ColorSlicer
 
     static constexpr const char* PSWebsite      = "ps-website";
     static constexpr const char* Samples        = "samples";

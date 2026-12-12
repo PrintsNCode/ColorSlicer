@@ -2692,6 +2692,86 @@ PresetInteractor::select_print_preset_internal(
     });
 }
 
+bool PresetInteractor::is_selected_print_preset_user() const
+{
+    const PresetItemObservableList& list = print_presets();
+    const int index                      = static_cast<int>(list.selected_index());
+    return index >= 0 && static_cast<size_t>(index) < list.items().size()
+        && list.items().at(static_cast<size_t>(index)).origin == Domain::Preset::PresetOrigin::User;
+}
+
+bool PresetInteractor::delete_user_print_preset(const std::string& preset_id)
+{
+    auto& selected_preset = mutable_selected_printer_preset();
+    const SelectedPresetIds ids = from_selected_preset(selected_preset);
+    const Domain::Preset::PresetKind kind = selected_preset.print.kind;
+
+    const auto& items = print_presets().items();
+    std::vector<PresetItem> list;
+    for (size_t i = 0; i < items.size(); ++i)
+        list.push_back(items.at(i));
+    const auto item = std::ranges::find_if(list, [&](const PresetItem& i) { return i.id == preset_id; });
+    if (item == list.end() || item->origin != Domain::Preset::PresetOrigin::User) {
+        return false;
+    }
+    const std::string name = item->name;
+
+    // The system preset to fall back to: the one it was based on, otherwise the first system one.
+    std::string fallback_id;
+    if (selected_preset.print.id == preset_id) {
+        const auto based = selected_preset.print.features.find(IO::FEATURE_BASED_ID);
+        const std::string* based_id = based != selected_preset.print.features.end() ?
+            std::get_if<std::string>(&based->second) :
+            nullptr;
+        for (const PresetItem& i : list) {
+            if (i.origin != Domain::Preset::PresetOrigin::System)
+                continue;
+            if (fallback_id.empty())
+                fallback_id = i.id;
+            if (based_id != nullptr && i.id == *based_id) {
+                fallback_id = i.id;
+                break;
+            }
+        }
+    }
+
+    // File on disk: the one the preset was read from, otherwise where it would be saved.
+    boost::filesystem::path path = IO::preset_path(m_bundle_paths, kind, name, ids.vendor_id, ids.repo_id);
+    if (const auto preset = get_print_preset_unsafe(m_selected_project_id, ids.hw_config_id, ids.printer_id, preset_id);
+        preset.first != nullptr && preset.first->user_file.has_value())
+    {
+        path = *preset.first->user_file;
+    }
+    boost::system::error_code ec;
+    boost::filesystem::remove(path, ec);
+    if (ec) {
+        SPDLOG_WARN("Cannot delete preset file {}: {}", path.string(), ec.message());
+    }
+
+    // Entry of the vendor bundle the lists are evaluated from.
+    auto& preset_bundle = m_workbench.preset_bundle();
+    if (auto vendor = preset_bundle.vendor_bundles.find(ids.vendor_id); vendor != preset_bundle.vendor_bundles.end()) {
+        if (auto nodes = vendor->second.presets.find(kind); nodes != vendor->second.presets.end()) {
+            std::erase_if(nodes->second, [&](const auto& node) { return node.id == preset_id; });
+        }
+    }
+
+    // Projects using it keep a runtime copy, then the lists are rebuilt.
+    delete_preset(kind, preset_id);
+    reload_vendor_presets(ids.vendor_id);
+    {
+        ListenerInvokeLaterBag bag;
+        fill_print_presets(selected_preset, false, bag);
+        refresh_original_config_boxes(selected_preset);
+    }
+    SPDLOG_INFO("Deleted user print preset '{}' ({})", name, path.string());
+
+    if (!fallback_id.empty()) {
+        select_print_preset(fallback_id, true);
+    }
+    return true;
+}
+
 void PresetInteractor::select_print_preset(const std::string& id, bool user)
 {
     ListenerInvokeLaterBag bag;

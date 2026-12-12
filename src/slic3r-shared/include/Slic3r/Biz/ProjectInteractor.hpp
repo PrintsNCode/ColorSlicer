@@ -483,6 +483,40 @@ public:
      * @param removed_virtual_extruder_ids IDs the user deleted.
      * @return Nothing on success, the validation error otherwise.
      */
+    /// ColorSlicer: result of fit_model_to_extruder_colors().
+    struct ColorFit
+    {
+        /// Color of every extruder after the fit ("#RRGGBB").
+        std::vector<std::string> colors;
+        /// "1→6, 8→2" when used extruders move, empty otherwise.
+        std::string moves;
+        /// "5 #FFFFFF" for every extruder that waits for a filament of that color.
+        std::vector<std::string> to_load;
+        /// One line per used color that found no room and joins another one.
+        std::vector<std::string> missing;
+    };
+
+    /**
+     * @brief ColorSlicer: arranges the colors the model uses over the extruders when only some of
+     * them report the filament they hold (Format::ColorImport::plan_slots()): loaded filaments stay
+     * and get the matching colors, the other colors go to the extruders without a known filament.
+     * Moves the objects of this printer group (object and volume extruders, multi-material painting)
+     * with their colors; objects of other groups, or in several groups, are left alone.
+     * With @p apply false nothing changes: it only tells what would happen.
+     *
+     * @param loaded_hex_colors Filament of every extruder, empty when unknown.
+     * @param old_hex_colors    The colors the model was made for; empty = the current extruder colors.
+     */
+    ColorFit fit_model_to_extruder_colors(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<std::string>& loaded_hex_colors,
+        const std::vector<std::string>& old_hex_colors,
+        bool apply
+    );
+
+    IMessageDialogProvider* dialog_provider() { return m_dialog_provider; }
+
     tl::expected<void, std::string> apply_virtual_extruders(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id,

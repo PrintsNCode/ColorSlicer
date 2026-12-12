@@ -109,6 +109,18 @@ public:
     bool is_connect_printer_selected() const;
 
     /**
+     * @brief ColorSlicer: copies the filament colors reported by the selected Connect printer
+     * to the extruder colors of the current config container, slot by slot. Slots without a
+     * reported color keep their color.
+     * @return Number of slots that got a color from the printer.
+     */
+    size_t sync_colors_from_selected_printer();
+
+    /// ColorSlicer: filament colors ("#RRGGBB", empty when unknown) of the selected Connect printer,
+    /// empty when no Connect printer is selected.
+    std::vector<std::string> selected_printer_colors() const;
+
+    /**
      * @note Also selects this printer
      * @return False if the user canceled the switch of the printer config because of unsaved
      * changes; the printer isn't stored then.
@@ -179,6 +191,19 @@ private:
     /// Types of the materials loaded in the Connect printer, empty for other printers.
     Preset::PreferredMaterialTypes
     connect_material_types(const PhysicalPrinterConfig& printer) const;
+    /// ColorSlicer: filament colors of the Connect printer ("#RRGGBB", empty when unknown).
+    std::vector<std::string> connect_material_colors(const PhysicalPrinterConfig& printer) const;
+    /// ColorSlicer: applies the colors of @p printer unless they equal the last applied ones
+    /// (or always with @p force), so colors edited by hand survive the periodic list updates.
+    size_t apply_connect_colors(
+        const PhysicalPrinterConfig& printer,
+        bool force,
+        const std::vector<std::string>& colors_before = {}
+    );
+    /// ColorSlicer: writes what Connect reports for every tool to the log.
+    void log_connect_tools(const PhysicalPrinterConfig& printer) const;
+    /// ColorSlicer: extruder colors of the current config container.
+    std::vector<std::string> current_extruder_colors();
     void clear_selection();
     void set_last_used(const std::string& uuid);
 
@@ -245,6 +270,10 @@ private:
     Domain::SelectionId m_current_container_id{0};
 
     std::string m_selected_uuid;
+    ProjectInteractor& m_project_interactor;
+    /// ColorSlicer: printer and colors last copied to the extruder colors.
+    std::string m_synced_colors_uuid;
+    std::vector<std::string> m_synced_colors;
     bool m_explicit_selection{false};
     std::string m_last_used_uuid;
 

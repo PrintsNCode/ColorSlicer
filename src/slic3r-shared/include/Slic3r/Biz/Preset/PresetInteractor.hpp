@@ -302,6 +302,18 @@ public:
      * so this would invalidate Project in a BackupStore
      */
     void select_print_preset(const std::string& id, bool user = false);
+
+    /**
+     * @brief ColorSlicer: deletes a user print preset of the selected printer: its file, its entry in
+     * the preset lists. Projects that use it keep a runtime copy, as when a preset is renamed.
+     * When it is the selected one, the system preset it was based on (or the first system one) is
+     * selected instead.
+     * @return False when @p preset_id is not a user print preset of the selected printer.
+     */
+    bool delete_user_print_preset(const std::string& preset_id);
+
+    /// ColorSlicer: whether the selected print preset is a user one, so it can be deleted.
+    bool is_selected_print_preset_user() const;
     /**
      * @param user - set this to true if action came from user (e.g. clicking a button)
      * so this would invalidate Project in a BackupStore

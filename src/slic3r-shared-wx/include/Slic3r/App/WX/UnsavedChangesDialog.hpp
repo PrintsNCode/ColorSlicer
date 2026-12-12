@@ -45,6 +45,7 @@ private:
     void add_buttons(wxBoxSizer* sizer);
     void compare();
     void show_current_diffs();
+    void discard_all_remaining();
     void update_transfer_button(PresetSwitchKindId kind_id);
     void update_tree(PresetSwitchKindId kind_id, const std::vector<std::string>& diff_keys);
     void append_diff_keys(
@@ -70,6 +71,8 @@ private:
     wxButton* m_save_btn{nullptr};
     wxButton* m_transfer_btn{nullptr};
     wxButton* m_discard_btn{nullptr};
+    // ColorSlicer: discards this step and every step left in one click.
+    wxButton* m_discard_all_btn{nullptr};
 
     Biz::Preset::PresetSelectionNames m_preset_names;
     Biz::Preset::PresetSelectionNames m_preset_names_new;

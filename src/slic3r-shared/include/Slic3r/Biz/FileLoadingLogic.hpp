@@ -149,8 +149,9 @@ std::optional<Domain::ImportedColors> peek_obj_colors(const boost::filesystem::p
 void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state);
 
 /**
- * Maps colors of a file onto the extruders of an existing project: every color goes to the extruder
- * (1-based) with the nearest color. Extruders without a color are never chosen.
+ * Maps colors of a file onto the extruders of an existing project with
+ * Format::ColorImport::assign_to_targets(): every color gets an extruder (1-based) of its own while
+ * there are enough, otherwise the one with the nearest color. Extruders without a color are never chosen.
  * Without any usable target color the colors keep their order and are clamped to slot_count.
  *
  * @param target_hex_colors extruder_colour of the project, item i is the extruder i + 1.
@@ -167,6 +168,24 @@ std::vector<unsigned> map_colors_to_extruders(
  * Meant to run once the project has its printer, before the colors are loaded to the UI.
  */
 void apply_imported_colors(Domain::Project& project, Domain::ConfigContainer& config_container);
+
+/** ColorSlicer: which extruders (1-based index - 1) the model prints with: object and volume
+ *  extruders and multi-material painting. */
+std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_count);
+
+/**
+ * ColorSlicer: apply_imported_colors(), then the colors are arranged around the filaments loaded in
+ * the printer (@p loaded_hex_colors, item i is extruder i + 1, empty = unknown) with
+ * Format::ColorImport::plan_slots(): loaded filaments stay and get the matching colors, the other
+ * colors go to the extruders without a known filament.
+ *
+ * @return Notification lines (filaments to load, colors that did not fit), empty when nothing to say.
+ */
+std::vector<std::string> apply_imported_colors_to_loaded(
+    Domain::Project& project,
+    Domain::ConfigContainer& config_container,
+    const std::vector<std::string>& loaded_hex_colors
+);
 
 /**
  * @brief Adds the files read by read_files_for_import() into the selected object as volumes.

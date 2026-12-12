@@ -1,8 +1,12 @@
 #include "Slic3r/Biz/Format/3mf/ColorImport.hpp"
+#include "Slic3r/Biz/Preset/PrinterPresetSelector.hpp"
 #include "Slic3r/Biz/Slicing/TestUtils.hpp"
 #include "Slic3r/Domain/Model.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <optional>
+#include <nlohmann/json.hpp>
 
 using namespace Slic3r;
 using namespace Slic3r::Biz::Format::ColorImport;
@@ -197,4 +201,159 @@ TEST_CASE("plan_extruders", "[colorimport]")
         CHECK(plan_extruders(file, {}, 0).extruder_colors.empty());
         CHECK(plan_extruders({}, {}, 4).extruder_of_file_color.empty());
     }
+}
+
+TEST_CASE("assign_to_targets gives similar colors different extruders", "[colorimport]")
+{
+    const Rgba light_blue{100, 170, 255};
+    const Rgba dark_blue{20, 40, 140};
+    // Loaded filaments: two blues, a red and a white.
+    const std::vector<Rgba> targets{{0, 90, 220}, {230, 30, 30}, {30, 50, 120}, {250, 250, 250}};
+
+    const TargetAssignment result = assign_to_targets({light_blue, dark_blue}, {}, targets);
+    REQUIRE(result.target_of_file_color.size() == 2);
+    // Nearest-only would put both blues on the dark blue filament: they must not share one.
+    CHECK(result.target_of_file_color[0] == 1);
+    CHECK(result.target_of_file_color[1] == 3);
+
+    // Matching shades are not reported as missing colors.
+    const TargetAssignment same = assign_to_targets({Rgba{5, 95, 215}, Rgba{235, 35, 30}}, {}, targets);
+    CHECK(same.target_of_file_color == std::vector<unsigned>{1, 2});
+    CHECK(same.substituted.empty());
+}
+
+TEST_CASE("assign_to_targets keeps the targets and reports missing colors", "[colorimport]")
+{
+    const Rgba yellow{250, 220, 0};
+    const Rgba white{255, 255, 255};
+    const std::vector<Rgba> targets{{255, 120, 0}, {245, 245, 245}};
+
+    const TargetAssignment result = assign_to_targets({yellow, white}, {}, targets);
+    CHECK(result.target_of_file_color[0] == 1); // yellow is printed orange
+    CHECK(result.target_of_file_color[1] == 2);
+    REQUIRE(result.substituted.size() == 1);
+    CHECK(result.substituted.front() == 0);
+}
+
+TEST_CASE("assign_to_targets with more colors than targets and unused colors", "[colorimport]")
+{
+    const std::vector<Rgba> targets{{255, 0, 0}, {0, 0, 255}};
+    const std::vector<Rgba> file{{250, 10, 10}, {10, 10, 250}, {200, 0, 0}};
+
+    const TargetAssignment all_used = assign_to_targets(file, {}, targets);
+    CHECK(all_used.target_of_file_color == std::vector<unsigned>{1, 2, 1});
+
+    // The third color is not used: the first two still get their own target.
+    const TargetAssignment two_used = assign_to_targets(file, {true, true, false}, targets);
+    CHECK(two_used.target_of_file_color == std::vector<unsigned>{1, 2, 1});
+
+    CHECK(assign_to_targets(file, {}, {}).target_of_file_color == std::vector<unsigned>{0, 0, 0});
+}
+
+TEST_CASE("connect_material_colors reads the color of every loaded filament", "[colorimport]")
+{
+    const nlohmann::json printer = nlohmann::json::parse(R"({
+        "tools": {
+            "0": {"material_package_instance": {"package": {"material": {"type": "PLA",
+                  "primary_color": {"color_rgba": "#008fbeff"}}}}},
+            "1": {"material_package_instance": {"package": {"material": {"type": "PETG"}}}},
+            "2": {"material_package_instance": null},
+            "3": {"material_package_instance": {"package": {"material": {"type": "PLA",
+                  "primary_color": {"color_rgba": "#FF8000"}}}}},
+            "4": {"material_package_instance": {"package": {"material": {"type": "PLA",
+                  "primary_color": {"color_rgba": "not a color"}}}}},
+            "9": {"material_package_instance": {"package": {"material": {"type": "PLA",
+                  "primary_color": {"color_rgba": "#00ff00ff"}}}}},
+            "0.1": {"material_package_instance": {"package": {"material": {"type": "PLA",
+                  "primary_color": {"color_rgba": "#00ff00ff"}}}}}
+        }
+    })");
+    const std::vector<std::string> colors =
+        Slic3r::Biz::Preset::PrinterPresetSelector::connect_material_colors(printer, 5);
+    CHECK(colors == std::vector<std::string>{"#008FBE", "", "", "#FF8000", ""});
+    CHECK(Slic3r::Biz::Preset::PrinterPresetSelector::connect_material_colors(nlohmann::json::object(), 2)
+          == std::vector<std::string>{"", ""});
+}
+
+TEST_CASE("plan_slots keeps loaded filaments and puts the other colors in free slots", "[colorimport]")
+{
+    // The project of the log: white in 1 ... yellow in 7, pink in 8; slot 3 (PVA green) unused.
+    const std::vector<Rgba> current{
+        {0xD1, 0xD3, 0xD5}, {0xC1, 0x2E, 0x1F}, {0x00, 0xFF, 0x11}, {0x00, 0x00, 0x00},
+        {0x00, 0x78, 0xBF}, {0xB1, 0x55, 0x33}, {0xFE, 0xC6, 0x00}, {0xE8, 0xAF, 0xCF}};
+    const std::vector<bool> used{true, true, false, true, true, true, true, true};
+    // The printer reports yellow in 1 and red in 8 only.
+    std::vector<std::optional<Rgba>> loaded(8);
+    loaded[0] = Rgba{0xFF, 0xCE, 0x02};
+    loaded[7] = Rgba{0xFF, 0x00, 0x00};
+
+    const SlotPlan plan = plan_slots(current, used, loaded);
+    // Yellow of the model goes to the loaded yellow, the dark red of the model (C12E1F) to the loaded
+    // bright red (FF0000): the most similar filament, it can be changed by hand afterwards.
+    CHECK(plan.new_slot_of_old[6] == 1);
+    CHECK(plan.new_slot_of_old[1] == 8);
+    // Loaded filaments keep their color.
+    CHECK(plan.slot_colors[0] == Rgba{0xFF, 0xCE, 0x02});
+    CHECK(plan.slot_colors[7] == Rgba{0xFF, 0x00, 0x00});
+    // White and pink lost their slot to a loaded filament: they go to free slots and keep their color.
+    const unsigned white = plan.new_slot_of_old[0];
+    const unsigned pink  = plan.new_slot_of_old[7];
+    CHECK(white != 1);
+    CHECK(pink != 8);
+    CHECK(white != pink);
+    CHECK(plan.slot_colors[white - 1] == current[0]);
+    CHECK(plan.slot_colors[pink - 1] == current[7]);
+    // Black, blue and brown stay where they are.
+    CHECK(plan.new_slot_of_old[3] == 4);
+    CHECK(plan.new_slot_of_old[4] == 5);
+    CHECK(plan.new_slot_of_old[5] == 6);
+    CHECK(plan.merged.empty());
+    // Every used color has its own slot.
+    std::vector<unsigned> targets;
+    for (size_t i = 0; i < used.size(); ++i)
+        if (used[i])
+            targets.push_back(plan.new_slot_of_old[i]);
+    std::sort(targets.begin(), targets.end());
+    CHECK(std::adjacent_find(targets.begin(), targets.end()) == targets.end());
+}
+
+TEST_CASE("plan_slots merges only when the colors do not fit", "[colorimport]")
+{
+    const std::vector<Rgba> current{{255, 255, 255}, {0, 0, 0}};
+    std::vector<std::optional<Rgba>> loaded(2);
+    loaded[0] = Rgba{255, 0, 0};
+    loaded[1] = Rgba{0, 0, 255};
+    const SlotPlan plan = plan_slots(current, {true, true}, loaded);
+    CHECK(plan.merged.size() == 2);
+    CHECK(plan.to_load.empty());
+
+    // Nothing known: nothing moves, nothing to load beyond the used colors themselves.
+    const SlotPlan none = plan_slots(current, {true, false}, std::vector<std::optional<Rgba>>(2));
+    CHECK(none.new_slot_of_old == std::vector<unsigned>{1, 2});
+    CHECK(none.merged.empty());
+}
+
+TEST_CASE("plan_slots does not pair neighbouring colors", "[colorimport]")
+{
+    // An orange model color with a red spool loaded and a free slot: it keeps its own slot.
+    const std::vector<Rgba> current{{255, 128, 0}, {0, 0, 0}};
+    std::vector<std::optional<Rgba>> loaded(2);
+    loaded[1] = Rgba{255, 0, 0};
+    const SlotPlan plan = plan_slots(current, {true, false}, loaded);
+    CHECK(plan.new_slot_of_old[0] == 1);
+}
+
+TEST_CASE("connect_material_colors finds the color of any material", "[colorimport]")
+{
+    const nlohmann::json printer = nlohmann::json::parse(R"({
+        "tools": {
+            "0": {"material_package_instance": {"package": {"material": {"type": "PVA", "color": "#F5F5DC"}}}},
+            "1": {"material_package_instance": {"package": {"material": {"type": "PETG-CF",
+                  "secondary_color": {"color_rgba": "#00ff00ff"}, "colors": [{"hex": "#222222"}]}}}},
+            "2": {"material_package_instance": {"color_rgba": "#123456ff", "package": {"material": {"type": "ASA"}}}}
+        }
+    })");
+    const std::vector<std::string> colors =
+        Slic3r::Biz::Preset::PrinterPresetSelector::connect_material_colors(printer, 3);
+    CHECK(colors == std::vector<std::string>{"#F5F5DC", "#222222", "#123456"});
 }

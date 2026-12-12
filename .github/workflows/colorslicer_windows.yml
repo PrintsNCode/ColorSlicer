@@ -5,7 +5,8 @@ name: ColorSlicer Windows
 # and only build ColorSlicer (about 30-60 minutes).
 #
 # Run it by hand: Actions -> "ColorSlicer Windows" -> Run workflow.
-# Pushing a tag like v3.0.0-alpha15-colorslicer.1 also attaches the .zip to that Release.
+# Pushing a tag like v3.0.0-alpha15-colorslicer.2 creates (or updates) that Release with the notes of
+# doc/releases/<tag>.md and attaches the .zip. The macOS .dmg is added by hand.
 
 on:
   workflow_dispatch:
@@ -99,8 +100,23 @@ jobs:
           path: dist/${{ env.ZIP_NAME }}
           if-no-files-found: error
 
+      - name: Release notes (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $notes = "doc/releases/${{ github.ref_name }}.md"
+          if (-not (Test-Path $notes)) {
+              "Windows build of ${{ github.ref_name }}. See CHANGELOG.md." | Out-File -Encoding utf8 dist/notes.md
+              $notes = 'dist/notes.md'
+          }
+          "NOTES_FILE=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $tag = '${{ github.ref_name }}'
+          "RELEASE_NAME=ColorSlicer $($tag.TrimStart('v'))" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Attach zip to the Release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ env.RELEASE_NAME }}
+          body_path: ${{ env.NOTES_FILE }}
           files: dist/${{ env.ZIP_NAME }}

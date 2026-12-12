@@ -79,6 +79,7 @@ enum class MenuItemName
 
     OnlinePresetUpdate,
     PresetReposManagement,
+    SyncPrinterColors, // ColorSlicer
 
     JumpToValue,
 

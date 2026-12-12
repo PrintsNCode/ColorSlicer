@@ -189,6 +189,12 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         return report_error(Biz::_u8L("Loading file failed: The loaded project is empty."));
     }
 
+    // ColorSlicer: filaments loaded in the selected Connect printer, taken before the new project
+    // changes the selection. A multicolor file is then printed with them instead of replacing them.
+    const std::vector<std::string> loaded_colors = project.imported_colors().has_value() ?
+        m_physical_printer_interactor.selected_printer_colors() :
+        std::vector<std::string>{};
+
     SelectionId project_id;
     {
         InvokeLaterBag bag;
@@ -224,11 +230,20 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
             );
         }
 
-        // Colors of a file written by another application become the colors of the extruders.
-        FileLoadingLogic::apply_imported_colors(
+        // Colors of a file written by another application become the colors of the extruders,
+        // unless the connected printer reports its loaded filaments (ColorSlicer): then those stay
+        // and every color of the file goes to the extruder with the most similar filament.
+        const std::vector<std::string> color_warnings = FileLoadingLogic::apply_imported_colors_to_loaded(
             added_project,
-            *added_project.config_containers().front()
+            *added_project.config_containers().front(),
+            loaded_colors
         );
+        if (!color_warnings.empty()) {
+            std::string text;
+            for (const std::string& line : color_warnings)
+                text += (text.empty() ? "" : "\n") + line;
+            m_physical_printer_interactor.printer_preset_selector().warn(text);
+        }
 
         // Print settings of a file written by another application: written over the
         // selected print preset, so they show up as modified and can be reverted.
@@ -888,6 +903,162 @@ void ProjectInteractor::on_virtual_extruders_changed(
             *bed_instance
         );
     }
+}
+
+ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const std::vector<std::string>& loaded_hex_colors,
+    const std::vector<std::string>& old_hex_colors,
+    bool apply
+)
+{
+    namespace CI = Format::ColorImport;
+    Project* project = m_workbench.find_project_by_id(project_id);
+    if (project == nullptr) {
+        return {};
+    }
+    ConfigContainer* config_container = project->find_config_container(config_container_id);
+    if (config_container == nullptr || config_container->print_technology() != PrinterTechnology::FFF) {
+        return {};
+    }
+    const ConfigItem* colour_item = config_container->project_settings().items.find("extruder_colour");
+    if (colour_item == nullptr) {
+        return {};
+    }
+    const std::vector<std::string> old_hex =
+        old_hex_colors.empty() ? colour_item->get<std::vector<std::string>>() : old_hex_colors;
+    const size_t slots = old_hex.size();
+    if (slots == 0) {
+        return {};
+    }
+    // Only the objects of this printer group move: the other groups have their own extruder colors.
+    // An object with instances in several groups is left alone, it prints with both.
+    std::vector<ModelObject*> group_objects;
+    for (ModelObject* object : project->model().objects) {
+        if (object == nullptr)
+            continue;
+        const bool single_group = project->config_containers().size() == 1;
+        const bool here = single_group || std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
+            return instance->get_last_bed().config_container_id == config_container_id;
+        });
+        const bool elsewhere = !single_group && std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
+            return instance->get_last_bed().config_container_id != config_container_id;
+        });
+        if (here && !elsewhere)
+            group_objects.push_back(object);
+        else if (here)
+            SPDLOG_INFO("Color fit: object '{}' is in several printer groups, left alone", object->name);
+    }
+    const bool can_move = !group_objects.empty();
+
+    // Extruders the model really prints with.
+    std::vector<bool> used(slots, false);
+    const auto mark = [&used](int extruder) {
+        const int e = extruder <= 0 ? 1 : extruder;
+        if (static_cast<size_t>(e) <= used.size())
+            used[static_cast<size_t>(e) - 1] = true;
+    };
+    if (can_move) {
+        for (ModelObject* object : group_objects) {
+            const ConfigItem* object_extruder = object->object_settings.items.find("extruder");
+            const int object_e = object_extruder ? object_extruder->get<int>() : 0;
+            for (ModelVolume* volume : object->volumes) {
+                if (volume == nullptr || !volume->is_model_part())
+                    continue;
+                const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
+                mark(v.has_value() && v->get<int>() > 0 ? v->get<int>() : object_e);
+                if (volume->is_mm_painted()) {
+                    const std::vector<bool>& states = volume->mm_segmentation_facets.get_data().used_states;
+                    for (size_t s = 1; s < states.size() && s <= slots; ++s)
+                        if (states[s])
+                            used[s - 1] = true;
+                }
+            }
+        }
+    }
+
+    std::vector<CI::Rgba> current(slots);
+    std::vector<std::optional<CI::Rgba>> loaded(slots);
+    for (size_t i = 0; i < slots; ++i) {
+        current[i] = CI::parse_color(old_hex[i]).value_or(CI::Rgba{});
+        if (i < loaded_hex_colors.size() && !loaded_hex_colors[i].empty())
+            loaded[i] = CI::parse_color(loaded_hex_colors[i]);
+    }
+    const CI::SlotPlan plan = CI::plan_slots(current, used, loaded);
+
+    ColorFit fit;
+    for (const CI::Rgba& c : plan.slot_colors)
+        fit.colors.push_back(CI::to_hex(c));
+    for (size_t i = 0; i < slots; ++i)
+        if (used[i] && plan.new_slot_of_old[i] != i + 1)
+            fit.moves += (fit.moves.empty() ? "" : ", ") + fmt::format("{}→{}", i + 1, plan.new_slot_of_old[i]);
+    for (const size_t j : plan.to_load)
+        fit.to_load.push_back(fmt::format("{} {}", j + 1, CI::to_hex(plan.slot_colors[j])));
+    for (const size_t i : plan.merged)
+        fit.missing.push_back(fmt::format(
+            // TRN ColorSlicer. 1st {} color, 2nd {} extruder number, 3rd {} its color, all as #RRGGBB.
+            fmt::runtime(Biz::_u8L("{} does not fit: it would print with extruder {} ({}).")),
+            CI::to_hex(current[i]),
+            plan.new_slot_of_old[i],
+            CI::to_hex(plan.slot_colors[plan.new_slot_of_old[i] - 1])
+        ));
+    {
+        std::string log_used, log_map, log_colors;
+        for (size_t i = 0; i < slots; ++i) {
+            log_used += used[i] ? '1' : '0';
+            log_map += std::to_string(plan.new_slot_of_old[i]) + " ";
+            log_colors += fit.colors[i] + " ";
+        }
+        SPDLOG_INFO("Color fit: used {} -> extruders [{}] colors [{}]", log_used, log_map, log_colors);
+    }
+    if (!apply || !can_move || fit.moves.empty()) {
+        return fit;
+    }
+
+    const std::vector<unsigned>& new_extruder_of = plan.new_slot_of_old;
+    const auto remap = [&new_extruder_of](int extruder) {
+        return extruder >= 1 && static_cast<size_t>(extruder) <= new_extruder_of.size() ?
+            static_cast<int>(new_extruder_of[static_cast<size_t>(extruder) - 1]) :
+            extruder;
+    };
+    std::map<TriangleStateType, TriangleStateType> state_remap;
+    for (size_t i = 0; i < slots; ++i) {
+        const size_t from = i + 1, to = new_extruder_of[i];
+        if (from != to && from < TRIANGLE_STATE_TYPE_COUNT && to < TRIANGLE_STATE_TYPE_COUNT)
+            state_remap.emplace(static_cast<TriangleStateType>(from), static_cast<TriangleStateType>(to));
+    }
+
+    ElementRefs painted_volumes;
+    for (ModelObject* object : group_objects) {
+        // An object without an extruder prints with extruder 1: it moves too.
+        ConfigItem& object_extruder = object->object_settings.items.opt("extruder");
+        const int object_e = object_extruder.get<int>() <= 0 ? 1 : object_extruder.get<int>();
+        if (remap(object_e) != object_e || object_extruder.get<int>() > 0)
+            object_extruder.set(remap(object_e));
+        for (ModelVolume* volume : object->volumes) {
+            if (volume == nullptr)
+                continue;
+            if (const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
+                v.has_value() && v->get<int>() > 0)
+                volume->volume_settings.overrides.set("extruder", remap(v->get<int>()));
+            if (!state_remap.empty() && volume->is_mm_painted())
+                painted_volumes.emplace_back(object->id().id, 0, volume->id().id);
+        }
+    }
+    m_scene_interactor.modify_facets_annotations(
+        painted_volumes,
+        Domain::FacetsAnnotationKind::MultiMaterial,
+        [&state_remap](const Domain::ElementRef&, ModelVolume& volume)
+        {
+            Algorithms::TriangleSelector selector(volume.mesh());
+            selector.deserialize(volume.mm_segmentation_facets.get_data(), false);
+            selector.remap_states(state_remap);
+            volume.mm_segmentation_facets.set_data(selector.serialize());
+            return true;
+        }
+    );
+    return fit;
 }
 
 tl::expected<void, std::string> ProjectInteractor::apply_virtual_extruders(

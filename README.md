@@ -10,7 +10,7 @@ A fork of [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) 3.0.0-alpha15 th
 | **macOS** (Apple Silicon) | `.dmg` from the [Releases page](https://github.com/PrintsNCode/ColorSlicer/releases) | [macOS app and disk image](#macos-app-and-disk-image) below |
 | **Windows** (64-bit) | `.zip` from the [Releases page](https://github.com/PrintsNCode/ColorSlicer/releases) | **[README-Windows.md](README-Windows.md)** (download, GitHub build, or build from a clean PC) |
 
-The original PrusaSlicer README is in [README-PrusaSlicer.md](README-PrusaSlicer.md).
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). The original PrusaSlicer README is in [README-PrusaSlicer.md](README-PrusaSlicer.md).
 
 > ColorSlicer is an independent, unofficial project, **not affiliated with or endorsed by Prusa Research**.
 > "Prusa" and "PrusaSlicer" are trademarks of Prusa Research a.s. This fork is licensed under the same
@@ -134,6 +134,31 @@ model) and the importer maps the palette to the real extruders afterwards.
 
 To translate another option, add one line to `translate()` in `ForeignPrint.cpp`
 (`m.direct("their_key", "prusa_key")`, or `m.mapped(...)` with a value table) and a test case.
+
+## Prusa Connect printers: colors of the loaded filaments
+
+With a printer from Prusa Connect selected (tested on *CORE One INDX*, 8 tools):
+
+- **Head colors come from the printer.** The color of the filament in each head is copied to the project
+  extruders when the printer is selected and every time a filament changes (Connect `/mpi/changed`). Any
+  material is read (PLA, PETG-CF, PVA...): `material.primary_color.color_rgba` and, if missing, any color
+  field of the head's material package. Heads with no reported color keep theirs.
+  **Configuration → Sync colors from printer** forces a sync.
+- **The model follows the loaded filaments.** Loaded filaments keep their head. Each model color goes to the
+  most similar loaded filament (CIE Lab, delta E ≤ 35), unmatched colors go to free heads and a notification lists
+  the filaments to load. Object and part extruders and multi-material painting are remapped, so painting is never lost.
+  Each printer group is handled on its own; objects spread over several groups are left alone.
+- **Only asks when colors do not fit:** if the model has more colors than free heads, a dialog asks whether to
+  print them with the closest loaded filament (*Yes*) or keep the project colors (*No*).
+
+Code: `PhysicalPrinterInteractor` (sync and dialog), `ProjectInteractor::fit_model_to_extruder_colors`,
+`ColorImport::plan_slots` / `assign_to_targets`, `PrinterPresetSelector::connect_material_colors`.
+
+### Other interface changes
+- **Discard all** in the unsaved-changes dialog.
+- **Delete user print presets** with the trash button next to the print preset.
+- Collapsible **Extruder print presets** list.
+- Complete Spanish translation (`resources/localization/es`).
 
 ## Building
 

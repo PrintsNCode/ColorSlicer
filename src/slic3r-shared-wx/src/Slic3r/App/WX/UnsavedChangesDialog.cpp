@@ -210,6 +210,30 @@ void UnsavedChangesDialog::add_buttons(wxBoxSizer* buttons)
 
     add_btn(&m_discard_btn, "exit", Biz::Preset::PresetDiffOperation::Discard, _L("Discard"));
 
+    if (m_diffs_per_kind.size() > 1) {
+        add_btn(
+            &m_discard_all_btn,
+            "exit",
+            Biz::Preset::PresetDiffOperation::Discard,
+            _L("Discard all"),
+            nullptr,
+            [this]() { discard_all_remaining(); }
+        );
+        // The hover text tells it apart from "Discard", which only closes the current step.
+        m_discard_all_btn->Bind(
+            wxEVT_ENTER_WINDOW,
+            [this](wxMouseEvent& e)
+            {
+                m_bottom_info_line->SetLabel(
+                    _L("Settings changes of this step and of all the following steps will be discarded.")
+                );
+                m_bottom_info_line->Show();
+                Layout();
+                Refresh();
+            }
+        );
+    }
+
     // "Save" button
     add_btn(
         &m_save_btn,
@@ -325,7 +349,22 @@ void UnsavedChangesDialog::show_current_diffs()
         m_back_btn->Enable(step > 1);
     }
 
+    // "Discard all" only makes sense while two steps or more are left.
+    if (m_discard_all_btn) {
+        m_discard_all_btn->Show(m_exit_queue > 1);
+    }
+
     show_info_line(PresetDiffOperation::Undef);
+}
+
+void UnsavedChangesDialog::discard_all_remaining()
+{
+    const size_t first_step = m_diffs_per_kind.size() - m_exit_queue;
+    for (auto it = std::next(m_diffs_per_kind.begin(), first_step); it != m_diffs_per_kind.end(); ++it) {
+        m_exit_states[it->first] = {PresetDiffOperation::Discard, {}, {}};
+    }
+    m_exit_queue = 0;
+    this->EndModal(wxID_CLOSE);
 }
 
 void UnsavedChangesDialog::update_transfer_button(PresetSwitchKindId kind_id)
