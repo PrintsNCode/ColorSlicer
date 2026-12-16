@@ -203,6 +203,13 @@ void apply_imported_colors(Domain::Project& project, Domain::ConfigContainer& co
 std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_count);
 
 /**
+ * ColorSlicer: consumes Project::imported_plates(). Every plate of a file written by another slicer
+ * becomes a bed of @p config_container, with its objects where they were on the plate (centered on
+ * the bed when they do not fit). Does nothing when the printer group already has more than one bed.
+ */
+void place_imported_plates(Domain::Project& project, Domain::ConfigContainer& config_container);
+
+/**
  * ColorSlicer: apply_imported_colors(), then the colors are arranged around the filaments loaded in
  * the printer (@p loaded_hex_colors, item i is extruder i + 1, empty = unknown) with
  * Format::ColorImport::plan_slots(): loaded filaments stay and get the matching colors, the other

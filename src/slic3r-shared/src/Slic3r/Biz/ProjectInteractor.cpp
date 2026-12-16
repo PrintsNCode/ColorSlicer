@@ -272,6 +272,9 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
             }
         }
 
+        // ColorSlicer: every plate of a file written by another slicer becomes a bed, with its objects.
+        FileLoadingLogic::place_imported_plates(added_project, *added_project.config_containers().front());
+
         // Ensure bed selection is valid for the config container.
         const ConfigContainer& config_container{*added_project.config_containers().front()};
         m_scene_interactor.bed_selection().select_one(

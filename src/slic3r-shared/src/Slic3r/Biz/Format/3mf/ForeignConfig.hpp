@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -24,12 +26,24 @@ struct BambuColors
     std::unordered_map<int, int> part_extruder;
     /// True when model_settings.config exists, i.e. the file was written by a Bambu-like slicer.
     bool has_model_settings = false;
+    /// Metadata/model_settings.config: <plate> / <model_instance>, in plate order. Each instance is
+    /// (3MF object id, index of the instance among the build items of that object).
+    std::vector<std::vector<std::pair<int, int>>> plates;
+    /// Metadata/project_settings.config: "printable_area" as min x, min y, max x, max y.
+    std::optional<std::array<double, 4>> printable_area;
 };
+
+/**
+ * Where BambuStudio / OrcaSlicer put the corner of plate @p index (0-based) in the model:
+ * plates in a grid of ceil(sqrt(count)) columns, one plate and a fifth apart, rows going to -y.
+ */
+std::array<double, 2> plate_origin(size_t index, size_t count, double width, double depth);
 
 BambuColors read_bambu_colors(Algorithms::ZipArchive& archive);
 
 /// Parts of read_bambu_colors() working on text, exposed for tests.
 std::vector<ColorImport::Rgba> parse_filament_colors(const std::string& project_settings_json);
 void parse_model_settings(const std::string& model_settings_xml, BambuColors& out);
+std::optional<std::array<double, 4>> parse_printable_area(const std::string& project_settings_json);
 
 } // namespace Slic3r::Biz::Format::ForeignConfig

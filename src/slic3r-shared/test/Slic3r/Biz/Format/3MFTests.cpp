@@ -15,6 +15,7 @@
 #include <boost/filesystem.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cerrno>
@@ -757,6 +758,38 @@ TEST_CASE("3MF of BambuStudio / OrcaSlicer - filaments, paint_color and object e
     CHECK(is_painted_with(volume, 3));
     for (int triangle = 0; triangle < 12; ++triangle)
         CHECK(volume.mm_segmentation_facets.get_triangle_as_string(triangle).empty() == (triangle >= 6));
+}
+
+TEST_CASE("3MF of BambuStudio / OrcaSlicer - plates become beds", "[3mf][colors]")
+{
+    const Loaded3MF loaded = load_3mf(test_3mf_path("color_plates.3mf"));
+    REQUIRE(loaded.file_plates.has_value());
+    const Domain::ImportedPlates& plates = *loaded.file_plates;
+    REQUIRE(plates.instances.size() == 2);
+    REQUIRE(plates.origins.size() == 2);
+
+    // The two uses of object 1 are instances of one object, object 2 is another object.
+    REQUIRE(plates.instances[0].size() == 2);
+    REQUIRE(plates.instances[1].size() == 1);
+    const auto instance = [&loaded](const std::pair<size_t, size_t>& ref) {
+        return loaded.model.objects[ref.first]->instances[ref.second];
+    };
+    CHECK(instance(plates.instances[0][0])->get_offset().x() == Catch::Approx(50.));
+    CHECK(instance(plates.instances[0][1])->get_offset().x() == Catch::Approx(120.));
+    CHECK(instance(plates.instances[1][0])->get_offset().x() == Catch::Approx(340.));
+
+    // printable_area 200 x 200, two plates: second plate starts one plate and a fifth to the right.
+    REQUIRE(plates.origins[0].has_value());
+    REQUIRE(plates.origins[1].has_value());
+    CHECK((*plates.origins[0])[0] == Catch::Approx(0.));
+    CHECK((*plates.origins[1])[0] == Catch::Approx(240.));
+    CHECK((*plates.origins[1])[1] == Catch::Approx(0.));
+}
+
+TEST_CASE("3MF of other applications without plates has no plates", "[3mf][colors]")
+{
+    CHECK_FALSE(load_3mf(test_3mf_path("color_bambu.3mf")).file_plates.has_value());
+    CHECK_FALSE(load_3mf(test_3mf_path("color_basematerials.3mf")).file_plates.has_value());
 }
 
 TEST_CASE("remap_model_extruders applies the mapping to extruders and painting at once", "[3mf][colors]")

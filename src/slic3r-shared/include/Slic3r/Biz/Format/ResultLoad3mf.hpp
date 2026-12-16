@@ -9,6 +9,7 @@
 #include "Slic3r/Biz/VirtualExtrudersConfig.hpp"
 #include "Slic3r/Domain/ConfigPack.hpp"
 #include "Slic3r/Domain/Model.hpp"
+#include "Slic3r/Domain/Project.hpp"
 #include "Slic3r/Domain/Preset/SelectedPreset.hpp"
 #include "Slic3r/Semver.hpp"
 #include "Slic3r/Domain/ProjectMetadata.hpp"
@@ -307,6 +308,8 @@ struct Loaded3MF {
     std::vector<Biz::Format::ColorImport::Rgba> file_colors;
     /// Same size as file_colors. Which of the colors the model really uses.
     std::vector<bool> file_colors_used;
+    /// Plates of a file written by BambuStudio / OrcaSlicer, empty when it has none.
+    std::optional<Domain::ImportedPlates> file_plates;
 };
 
 

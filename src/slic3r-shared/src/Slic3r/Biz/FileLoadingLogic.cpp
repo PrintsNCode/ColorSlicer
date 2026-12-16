@@ -1186,6 +1186,7 @@ static Project convert_to_project(Loaded3MF&& loaded_3mf, IMessageDialogProvider
         }
 
         project.imported_print_settings() = loaded_3mf.file_print_settings;
+        project.imported_plates()         = std::move(loaded_3mf.file_plates);
 
         project.set_metadata(loaded_3mf.metadata);
         project.set_file_path(loaded_3mf.filepath_3mf);
@@ -1472,6 +1473,70 @@ std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_co
         }
     }
     return used;
+}
+
+void place_imported_plates(Domain::Project& project, Domain::ConfigContainer& config_container)
+{
+    if (!project.imported_plates().has_value())
+        return;
+    const Domain::ImportedPlates plates = std::move(*project.imported_plates());
+    project.imported_plates().reset();
+    // Only a fresh printer group with its single bed: never rearrange beds the user already has.
+    if (plates.instances.empty() || config_container.bed_instances().size() != 1)
+        return;
+
+    const auto& bed_box                 = config_container.bed().contour_aabb();
+    const Vec2d bed_size                = bed_box.max - bed_box.min;
+    const Vec2d bed_center              = 0.5 * (bed_box.min + bed_box.max);
+    // Beds far apart while loading; the scene lays them out side by side afterwards and moves
+    // every instance with its bed.
+    const double stride = 3. * std::max(bed_size.x(), bed_size.y()) + 1000.;
+
+    auto& objects = project.model().objects;
+    for (size_t p = 0; p < plates.instances.size(); ++p) {
+        if (p > 0)
+            config_container.add_bed_instance();
+        Domain::BedInstance& bed = *config_container.bed_instances().back();
+        const Vec2d bed_offset(static_cast<double>(p) * stride, 0.);
+        bed.transformation.set_offset(Domain::Vec3d(bed_offset.x(), bed_offset.y(), 0.));
+
+        std::vector<Domain::ModelInstance*> instances;
+        for (const auto& [o, i] : plates.instances[p])
+            if (o < objects.size() && i < objects[o]->instances.size())
+                instances.push_back(objects[o]->instances[i]);
+        if (instances.empty())
+            continue;
+
+        // Footprint of the plate in model coordinates.
+        Vec2d box_min(std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+        Vec2d box_max = -box_min;
+        for (Domain::ModelInstance* instance : instances) {
+            const Domain::BoundingBox3d b = Algorithms::ModelObject::instance_bounding_box(
+                *instance->get_object(), *instance
+            );
+            box_min = box_min.cwiseMin(Vec2d(b.min.x(), b.min.y()));
+            box_max = box_max.cwiseMax(Vec2d(b.max.x(), b.max.y()));
+        }
+
+        // Same place as on the plate of the other slicer when it fits this bed, centered otherwise.
+        Vec2d shift = Vec2d::Zero();
+        bool kept   = false;
+        if (const auto& origin = p < plates.origins.size() ? plates.origins[p] : std::nullopt) {
+            shift = Vec2d(-(*origin)[0], -(*origin)[1]);
+            const Vec2d min = box_min + shift, max = box_max + shift;
+            constexpr double EPS = 0.5;
+            kept = min.x() >= bed_box.min.x() - EPS && min.y() >= bed_box.min.y() - EPS
+                && max.x() <= bed_box.max.x() + EPS && max.y() <= bed_box.max.y() + EPS;
+        }
+        if (!kept)
+            shift = bed_center - 0.5 * (box_min + box_max);
+        shift += bed_offset;
+
+        for (Domain::ModelInstance* instance : instances) {
+            const Domain::Vec3d offset = instance->get_offset();
+            instance->set_offset(Domain::Vec3d(offset.x() + shift.x(), offset.y() + shift.y(), offset.z()));
+        }
+    }
 }
 
 std::vector<std::string> apply_imported_colors_to_loaded(

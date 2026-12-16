@@ -9,6 +9,7 @@
 #include "Slic3r/Domain/FindById.hpp"
 #include "Slic3r/Domain/ProjectDirectoryStorage.hpp"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +30,18 @@ struct ImportedColors
 {
     std::vector<std::string> hex_colors; ///< "#RRGGBB"
     std::vector<bool> used;              ///< Same size, whether the model uses the color
+};
+
+/**
+ * Plates of a file written by another slicer (BambuStudio, OrcaSlicer, Anycubic Slicer Next...).
+ * Each becomes a bed of the project once the project knows its printer.
+ */
+struct ImportedPlates
+{
+    /// Per plate: (index of the object in the model, index of the instance in the object).
+    std::vector<std::vector<std::pair<size_t, size_t>>> instances;
+    /// Per plate, when known: model position of the corner of the plate in the other slicer.
+    std::vector<std::optional<std::array<double, 2>>> origins;
 };
 
 /**
@@ -193,6 +206,12 @@ public:
         return m_imported_colors;
     }
 
+    /** Plates of a foreign file, consumed by the importer. Not saved. */
+    std::optional<ImportedPlates>& imported_plates()
+    {
+        return m_imported_plates;
+    }
+
     /** Print settings of a foreign file, consumed by the importer. Not saved. */
     std::vector<std::pair<std::string, std::string>>& imported_print_settings()
     {
@@ -210,6 +229,7 @@ private:
     ModelInstanceList m_unplaced_model_instances;
     ProjectDirectoryStorage m_directory_storage;
     std::optional<ImportedColors> m_imported_colors;
+    std::optional<ImportedPlates> m_imported_plates;
     std::vector<std::pair<std::string, std::string>> m_imported_print_settings;
 };
 

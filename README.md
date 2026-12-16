@@ -37,6 +37,10 @@ When a 3MF **without PrusaSlicer's own project data** is opened:
    written over the selected print preset. They show up as **modified** (highlighted), so you can revert any
    of them to the preset value or keep the ones you want, exactly as in other slicers.
 
+3. **Plates become beds.** Every plate of a BambuStudio / OrcaSlicer / Anycubic Slicer Next file
+   (`<plate>` in `Metadata/model_settings.config`) becomes a bed of the printer, with its objects where they were
+   on the plate. When they do not fit the bed of the selected printer, they are centered on it.
+
 3MF files saved by PrusaSlicer are loaded as before.
 
 This happens when the file is opened as a project (**File → Open project**, dragging a single 3MF into the window,
@@ -207,7 +211,7 @@ The build is **not notarized**. On first launch use right click → Open, or
 | Tag | Covers |
 |---|---|
 | `[colorimport]` | Color parsing, painting-state encoding, palette reduction, extruder planning |
-| `[colors]` | 3MF fixtures in `test/data/test_3mf/color_*.3mf` (basematerials, colorgroup, Bambu, per-part colors), extruder remapping |
+| `[colors]` | 3MF fixtures in `test/data/test_3mf/color_*.3mf` (basematerials, colorgroup, Bambu, per-part colors, plates), extruder remapping |
 | `[objcolors]` | OBJ vertex colors, `.mtl` materials, 0-255 colors, files without colors (`test/data/test_obj/`) |
 | `[foreignprint]` | JSON parsing, translation tables, applying values to a real print config box |
 

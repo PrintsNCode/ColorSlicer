@@ -496,6 +496,55 @@ void assign_colors(
 /// <summary>
 /// Volumes of BambuStudio / OrcaSlicer files without their own extruder get the one of their object.
 /// </summary>
+/// Plates of a BambuStudio / OrcaSlicer file: their instances as (object index, instance index) of `model`.
+/// Instance n of 3MF object id is the n-th build item that refers to that object.
+std::optional<Domain::ImportedPlates> collect_plates(
+    const ColorImportState& color, const CT_Items& items, const ModelMap& model_map, const Domain::Model& model
+)
+{
+    if (!color.bambu || color.config.plates.empty())
+        return std::nullopt;
+
+    std::map<const ModelInstance*, std::pair<size_t, size_t>> index_of;
+    for (size_t o = 0; o < model.objects.size(); ++o)
+        for (size_t i = 0; i < model.objects[o]->instances.size(); ++i)
+            index_of[model.objects[o]->instances[i]] = {o, i};
+
+    // (object id, n-th use in the build) -> instance
+    std::map<std::pair<int, int>, const ModelInstance*> by_id;
+    std::map<int, int> uses;
+    for (size_t k = 0; k < items.size() && k < model_map.instances.size(); ++k) {
+        if (!items[k].path.empty() || model_map.instances[k] == nullptr)
+            continue;
+        const int id = static_cast<int>(items[k].object_id);
+        by_id[{id, uses[id]++}] = model_map.instances[k];
+    }
+
+    Domain::ImportedPlates plates;
+    size_t placed = 0;
+    for (const auto& plate : color.config.plates) {
+        std::vector<std::pair<size_t, size_t>> instances;
+        for (const auto& key : plate)
+            if (const auto it = by_id.find(key); it != by_id.end())
+                if (const auto idx = index_of.find(it->second); idx != index_of.end())
+                    instances.push_back(idx->second);
+        placed += instances.size();
+        plates.instances.push_back(std::move(instances));
+    }
+    if (placed == 0)
+        return std::nullopt;
+
+    const size_t count = plates.instances.size();
+    for (size_t p = 0; p < count; ++p) {
+        if (color.config.printable_area.has_value()) {
+            const auto& area = *color.config.printable_area;
+            plates.origins.push_back(ForeignConfig::plate_origin(p, count, area[2] - area[0], area[3] - area[1]));
+        } else
+            plates.origins.push_back(std::nullopt);
+    }
+    return plates;
+}
+
 void assign_object_extruders(const ColorImportState& color, const ModelMap& model_map)
 {
     if (!color.multi_filament())
@@ -921,6 +970,7 @@ Loaded3MF load_3mf(const std::string& filepath_3mf)
 
     ModelMap model_map;
     Domain::Model model;
+    std::optional<Domain::ImportedPlates> file_plates;
 
     // Colors are imported only from files of other applications. PrusaSlicer project keeps
     // its extruders and painting in its own files.
@@ -941,6 +991,8 @@ Loaded3MF load_3mf(const std::string& filepath_3mf)
     } else {
         // When not PS 3mf convert model_3mf into model by general rules
         model_map = move_model(loaded_model, model, collected_issues, color);
+        if (color.enabled)
+            file_plates = collect_plates(color, loaded_model.model->build.items, model_map, model);
 
         // Set the source file path for each loaded model object.
         const std::string fallback_name = boost::filesystem::path(filepath_3mf).stem().string();
@@ -1039,6 +1091,7 @@ Loaded3MF load_3mf(const std::string& filepath_3mf)
         FileColors file_colors = collect_used_colors(color, loaded_3mf.model);
         loaded_3mf.file_colors      = std::move(file_colors.colors);
         loaded_3mf.file_colors_used = std::move(file_colors.used);
+        loaded_3mf.file_plates      = std::move(file_plates);
         loaded_3mf.file_print_settings = Slic3r::Biz::Format::ForeignPrint::read_from_archive(archive);
     }
 
