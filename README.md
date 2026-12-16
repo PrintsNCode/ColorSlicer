@@ -1,6 +1,6 @@
 # ColorSlicer
 
-A fork of [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) 3.0.0-alpha15 that keeps **colors** and
+A fork of [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) 3.0.0-beta1 that keeps **colors** and
 **print settings** when you open a 3MF written by another application, and **colors** from OBJ files.
 
 ## Download
@@ -147,7 +147,8 @@ With a printer from Prusa Connect selected (tested on *CORE One INDX*, 8 tools):
 - **The model follows the loaded filaments.** Loaded filaments keep their head. Each model color goes to the
   most similar loaded filament (CIE Lab, delta E ≤ 35), unmatched colors go to free heads and a notification lists
   the filaments to load. Object and part extruders and multi-material painting are remapped, so painting is never lost.
-  Each printer group is handled on its own; objects spread over several groups are left alone.
+  Each printer group is handled on its own; objects spread over several groups are left alone. Heads that get a
+  color are enabled if they were disabled.
 - **Only asks when colors do not fit:** if the model has more colors than free heads, a dialog asks whether to
   print them with the closest loaded filament (*Yes*) or keep the project colors (*No*).
 
@@ -156,7 +157,7 @@ Code: `PhysicalPrinterInteractor` (sync and dialog), `ProjectInteractor::fit_mod
 
 ### Other interface changes
 - **Discard all** in the unsaved-changes dialog.
-- **Delete user print presets** with the trash button next to the print preset.
+- **Delete user print presets** with the trash button next to the print preset (same removal as the *Remove preset* button of the print settings).
 - Collapsible **Extruder print presets** list.
 - Complete Spanish translation (`resources/localization/es`).
 

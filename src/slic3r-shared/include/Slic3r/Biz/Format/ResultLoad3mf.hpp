@@ -13,6 +13,7 @@
 #include "Slic3r/Semver.hpp"
 #include "Slic3r/Domain/ProjectMetadata.hpp"
 #include "Slic3r/Domain/OnBeds.hpp"
+#include "Slic3r/Domain/Preset/Bundle.hpp"
 #include "Slic3r/Domain/PhysicalPrinterSelection.hpp"
 
 namespace Slic3r {
@@ -292,6 +293,7 @@ struct Loaded3MF {
 
     Domain::ProjectMetadata metadata;
     Domain::Model model;
+    Domain::Preset::VendorBundles vendor_bundles;
     std::string filepath_3mf;
     std::vector<Loaded3MF::ConfigContainerData> config_containers_data;
     Read3mfIssues issues_map;

@@ -8,6 +8,7 @@
 #include "Slic3r/App/Yoga/RadioButton.hpp"
 #include "Slic3r/App/Yoga/ScrollArea.hpp"
 #include "Slic3r/App/Navigator.hpp"
+#include "Slic3r/App/UserPresetRemoval.hpp"
 #include "Slic3r/App/PrintSettingsDialog.hpp"
 #include "Slic3r/App/PrintModeDialog.hpp"
 #include "Slic3r/App/AppServices.hpp"
@@ -16,7 +17,7 @@
 #include "Slic3r/App/Config/PrintToolFavoritesItem.hpp"
 #include "Slic3r/App/Config/ToolToFeatureDialog.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
 #include "Slic3r/Biz/PrintToolConfigObservableList.hpp"
@@ -38,12 +39,13 @@ SidebarPrint::SidebarPrint(Biz::ProjectInteractor& project_interactor, Navigator
     m_macro_overrides_listener_scope(project_interactor.preset_interactor(), *this),
     m_project_interactor(project_interactor),
     m_navigator(navigator),
-    m_dirty_extruder_assignments(std::make_shared<DirtyExtruderAssignmentFilter>())
+    m_dirty_extruder_assignments(std::make_shared<DirtyExtruderAssignmentFilter>()),
+    m_enabled_tool_presets(std::make_shared<SidebarToolHeadRow::EnabledToolPresets>())
 {
     set_transparent(true);
 
     m_dirty_extruder_assignments->set_filter_fn(
-        [](const Biz::PrintToolItem& item)
+        [](const Biz::PrintToolItem& item, size_t)
         {
             return item.print_item->def().option_group
                     == Domain::ConfigItemDef::OptionGroup::Print_MultiMaterial_ExtruderAssignment
@@ -162,14 +164,25 @@ SidebarPrint::SidebarPrint(Biz::ProjectInteractor& project_interactor, Navigator
         Yoga::ViewFactory<
             SidebarToolHeadRow,
             Biz::Preset::PresetItemObservableList,
-            Biz::ProjectInteractor&>{m_project_interactor}
+            Biz::ProjectInteractor&,
+            const SidebarToolHeadRow::
+                EnabledToolPresets&>{m_project_interactor, *m_enabled_tool_presets.get().lock()}
     );
     m_tool_head_list_view->set_orientation(Orientation::Vertical);
     m_tool_head_list_view->set_gap(5_fpx);
     m_tool_head_list_view->set_flex_shrink(0);
-    m_tool_head_list_view->set_source_list(
+    m_enabled_tool_presets->set_filter_fn(
+        [this](const Biz::Preset::PresetItemObservableList&, size_t tool_index)
+        {
+            return m_project_interactor.preset_interactor()
+                .selected_printer_preset()
+                .is_tool_enabled(tool_index);
+        }
+    );
+    m_enabled_tool_presets->set_source_model(
         &m_project_interactor.preset_interactor().tool_presets()
     );
+    m_tool_head_list_view->set_source_list(m_enabled_tool_presets.get());
 
     update_tools_visibility();
     refresh_tools_comboboxes_label_colors();
@@ -219,13 +232,13 @@ void SidebarPrint::create_print_extras()
     };
 
     m_print_mode_btn = add_extras_button(
-        Biz::_u8L("Print Goals"),
+        Biz::_u8L("Print goals"),
         Render::Icon::PrintGoals,
         m_print_mode_dialog
     );
     m_print_mode_btn->set_object_name("PrintModeButton");
     m_extruder_assignment_btn = add_extras_button(
-        Biz::_u8L("Extruder Assignment"),
+        Biz::_u8L("Extruder assignment"),
         Render::Icon::ExtruderAssignment,
         m_tool_to_feature_dialog
     );
@@ -250,37 +263,24 @@ void SidebarPrint::update_tools_visibility()
 
     m_tools_toggle_btn->set_visible(is_multi_extruder);
     m_tool_head_list_view->set_visible(is_multi_extruder && !m_tools_collapsed);
+    m_enabled_tool_presets->invalidate();
 }
 
 void SidebarPrint::refresh_delete_print_button()
 {
     if (m_delete_print_btn != nullptr) {
-        m_delete_print_btn->set_enabled(m_project_interactor.preset_interactor().is_selected_print_preset_user());
+        m_delete_print_btn->set_enabled(m_project_interactor.preset_interactor().is_user_preset_selected(Domain::Preset::PresetKind::FdmPrint, 0));
     }
 }
 
 void SidebarPrint::delete_selected_print_preset()
 {
-    auto& presets = m_project_interactor.preset_interactor();
-    const int index = static_cast<int>(presets.print_presets().selected_index());
-    if (index < 0 || static_cast<size_t>(index) >= presets.print_presets().items().size()
-        || !presets.is_selected_print_preset_user())
-    {
-        return;
-    }
-    const Biz::Preset::PresetItem item = presets.print_presets().items().at(static_cast<size_t>(index));
-    AppServices::instance().dialog_manager().show_yesno_dialog(
-        // TRN ColorSlicer dialog title.
-        Biz::_u8L("Delete print preset"),
-        // TRN ColorSlicer. {} is the name of a user print preset.
-        fmt::format(fmt::runtime(Biz::_u8L("Delete the print preset \"{}\"? This cannot be undone.")), item.name),
-        [this, id = item.id](bool yes)
-        {
-            if (yes && m_project_interactor.preset_interactor().delete_user_print_preset(id)) {
-                refresh_delete_print_button();
-                refresh_print_combobox_label_color();
-            }
-        }
+    // ColorSlicer: the same removal as the "Remove preset" button of the print settings dialog.
+    remove_user_preset_with_confirmation(
+        m_navigator,
+        m_project_interactor.preset_interactor(),
+        Domain::Preset::PresetKind::FdmPrint,
+        0
     );
 }
 
@@ -328,19 +328,16 @@ void SidebarPrint::refresh_extruder_assignment_button()
 
 void SidebarPrint::refresh_tools_comboboxes_label_colors()
 {
-    const size_t tool_cnt = m_project_interactor.preset_interactor().tool_presets().size();
-    for (size_t tool_index{}; tool_index < tool_cnt; tool_index++) {
+    for (size_t row{}; row < m_tool_head_list_view->list_item_count(); row++) {
         bool is_modified_preset =
             m_project_interactor.preset_interactor()
                 .print_tool_cbi()
                 .observable_list()
                 .lock()
-                ->is_dirty_tool(tool_index);
-        m_tool_head_list_view->item_at(tool_index)
-            ->combo_box()
-            ->set_label_color(m_theme->color_imgui(
-                is_modified_preset ? Platform::Color::AccentTertiary : Platform::Color::Text
-            ));
+                ->is_dirty_tool(m_enabled_tool_presets->map_to_source(row));
+        m_tool_head_list_view->item_at(row)->combo_box()->set_label_color(m_theme->color_imgui(
+            is_modified_preset ? Platform::Color::AccentTertiary : Platform::Color::Text
+        ));
     }
 }
 
@@ -404,7 +401,7 @@ void SidebarPrint::on_preset_value_changed(
         }
     } else if (std::holds_alternative<Domain::SLAConfigLocation>(item.location())) {
         const auto location{std::get<Domain::SLAConfigLocation>(item.location())};
-        if (location != Domain::SLAConfigLocation::Print) {
+        if (location == Domain::SLAConfigLocation::Print) {
             refresh_print_combobox_label_color();
         }
     }
@@ -429,6 +426,12 @@ void SidebarPrint::on_config_container_selection_changed(
         update_extruder_assignment_visibility();
         refresh_print_mode_button();
     }
+}
+
+void SidebarPrint::on_enabled_extruders_changed(Domain::SelectionId, Domain::SelectionId)
+{
+    m_enabled_tool_presets->invalidate();
+    refresh_tools_comboboxes_label_colors();
 }
 
 void SidebarPrint::on_macro_overrides_changed()

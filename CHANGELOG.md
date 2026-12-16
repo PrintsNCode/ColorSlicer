@@ -3,6 +3,11 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
+## v3.0.0-beta1-colorslicer.1 (2026-12-16)
+Update to PrusaSlicer 3.0.0-beta1 keeping every ColorSlicer feature. The print preset trash button uses
+PrusaSlicer's new preset removal; heads that get a color are enabled; Spanish translation of the new texts.
+[Notes](doc/releases/v3.0.0-beta1-colorslicer.1.md)
+
 ## v3.0.0-alpha15-colorslicer.2 (2026-12-12)
 Based on PrusaSlicer 3.0.0-alpha15. Head colors synced from Prusa Connect for any material, model colors
 rearranged to the loaded filaments without losing painting (per printer group), question only when colors
