@@ -181,3 +181,38 @@ TEST_CASE("Nothing to notify about without a newer version", "[AppVersion]")
     CHECK(!version_to_notify(OnlineVersions{Semver("3.0.0"), Semver("3.0.1-rc1")}, current, {}, "", ""));
     CHECK(!version_to_notify(OnlineVersions{std::nullopt, Semver("3.0.1-rc1")}, current, {}, "", ""));
 }
+
+TEST_CASE("ColorSlicer: the latest GitHub release is read from its tag", "[AppVersion]")
+{
+    const OnlineVersions newest = newest_versions(
+        R"({"tag_name": "v3.0.0-beta1-colorslicer.3", "name": "ColorSlicer 3.0.0-beta1-colorslicer.3",
+            "draft": false, "prerelease": false, "assets": []})"
+    );
+    REQUIRE(newest.prerelease);
+    CHECK(*newest.prerelease == Semver("3.0.0-beta1-colorslicer.3"));
+    CHECK(!newest.release);
+}
+
+TEST_CASE("ColorSlicer: a list of GitHub releases skips drafts and bad tags", "[AppVersion]")
+{
+    const OnlineVersions newest = newest_versions(R"([
+        {"tag_name": "v3.0.0-beta1-colorslicer.2", "draft": false},
+        {"tag_name": "v3.0.0-beta1-colorslicer.10", "draft": false},
+        {"tag_name": "v3.0.0-beta2-colorslicer.1", "draft": true},
+        {"tag_name": "not-a-version", "draft": false}
+    ])");
+    REQUIRE(newest.prerelease);
+    CHECK(*newest.prerelease == Semver("3.0.0-beta1-colorslicer.10"));
+}
+
+TEST_CASE("ColorSlicer: a newer ColorSlicer release is notified, the running one is not", "[AppVersion]")
+{
+    const OnlineVersions online = newest_versions(R"({"tag_name": "v3.0.0-beta1-colorslicer.3"})");
+    CHECK(version_to_notify(online, Semver("3.0.0-beta1-colorslicer.2"), {}, "", "").has_value());
+    CHECK(!version_to_notify(online, Semver("3.0.0-beta1-colorslicer.3"), {}, "", "").has_value());
+    // The version of PrusaSlicer inside ColorSlicer is older than any ColorSlicer release of it.
+    CHECK(Semver("3.0.0-beta1-colorslicer.1") > Semver("3.0.0-beta1"));
+    // Skipped by the user.
+    CHECK(!version_to_notify(online, Semver("3.0.0-beta1-colorslicer.2"), {}, "", "3.0.0-beta1-colorslicer.3")
+               .has_value());
+}

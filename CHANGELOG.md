@@ -5,7 +5,8 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 
 ## v3.0.0-beta1-colorslicer.2 (2026-12-17)
 Sync button next to the printer preset cog; colors sync only on demand (opening a 3MF keeps its colors); a dialog
-asks which extruder prints every color that is not loaded in the printer.
+asks which extruder prints every color that is not loaded in the printer. New version notice for ColorSlicer
+releases (GitHub) instead of PrusaSlicer ones; own version number in `colorslicer-version.inc`.
 [Notes](doc/releases/v3.0.0-beta1-colorslicer.2.md)
 
 ## v3.0.0-beta1-colorslicer.1 (2026-12-16)

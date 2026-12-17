@@ -86,9 +86,11 @@ ServiceConfig::ServiceConfig() :
     m_preset_repo_url("https://preset-repo-api.prusa3d.com"),
     m_printables_url("https://www.printables.com"),
     m_plugin_marketplace_url("https://plugin-marketplace.prusa3d.com/?webview=1"),
-    m_app_version_url("https://slicer-assets.prusa3d.com/app/prusaslicer-releases.json"),
-    m_app_download_page_url("https://www.prusa3d.com/slicerweb"),
-    m_app_releases_page_url("https://github.com/prusa3d/PrusaSlicer/releases")
+    // ColorSlicer: new versions of ColorSlicer, not of PrusaSlicer (those come inside ColorSlicer).
+    // Profile updates of Prusa (preset repositories) do not use these addresses.
+    m_app_version_url("https://api.github.com/repos/PrintsNCode/ColorSlicer/releases/latest"),
+    m_app_download_page_url("https://github.com/PrintsNCode/ColorSlicer/releases/latest"),
+    m_app_releases_page_url("https://github.com/PrintsNCode/ColorSlicer/releases")
 {
 #ifdef SLIC3R_REPO_URL
     m_preset_repo_url = SLIC3R_REPO_URL;

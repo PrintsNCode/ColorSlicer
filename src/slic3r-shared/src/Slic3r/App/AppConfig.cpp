@@ -531,7 +531,7 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     // TRN Label of a Preferences checkbox.
     def->label = L("Notify about new versions");
     // TRN Tooltip of the "Notify about new versions" Preferences checkbox.
-    def->tooltip = L("Periodically check online whether a new version of PrusaSlicer, including alpha and beta versions, is available.");
+    def->tooltip = L("Periodically check online whether a new version of ColorSlicer is available. Profile updates of Prusa are checked separately.");
     def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
     def->is_revertable = false;

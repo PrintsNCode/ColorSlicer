@@ -10,7 +10,8 @@ namespace Slic3r::Biz::AppVersion {
 
 namespace {
 
-constexpr size_t k_version_file_size_limit{16 * 1024};
+// ColorSlicer: a GitHub release with its notes and assets is larger than the version file of Prusa.
+constexpr size_t k_version_file_size_limit{512 * 1024};
 constexpr long k_download_timeout_seconds{30};
 
 bool is_prerelease(const Semver& version)
@@ -50,6 +51,42 @@ OnlineVersions newest_versions(const std::string& version_file)
     OnlineVersions newest;
 
     const nlohmann::json root = nlohmann::json::parse(version_file, nullptr, false);
+
+    // ColorSlicer: GitHub API, one release ({"tag_name": "v3.0.0-beta1-colorslicer.2", ...}) or a list.
+    const auto from_github = [&newest](const nlohmann::json& release)
+    {
+        if (!release.is_object() || release.value("draft", false)) {
+            return;
+        }
+        const auto tag = release.find("tag_name");
+        if (tag == release.end() || !tag->is_string()) {
+            return;
+        }
+        std::string text = tag->get<std::string>();
+        if (!text.empty() && (text.front() == 'v' || text.front() == 'V')) {
+            text.erase(0, 1);
+        }
+        const boost::optional<Semver> version = Semver::parse(text);
+        if (!version) {
+            SPDLOG_WARN("Release tag is not a version: {}", text);
+            return;
+        }
+        std::optional<Semver>& highest = is_prerelease(*version) ? newest.prerelease : newest.release;
+        if (!highest || *highest < *version) {
+            highest = *version;
+        }
+    };
+    if (root.is_object() && root.contains("tag_name")) {
+        from_github(root);
+        return newest;
+    }
+    if (root.is_array()) {
+        for (const nlohmann::json& release : root) {
+            from_github(release);
+        }
+        return newest;
+    }
+
     if (!root.is_object()) {
         SPDLOG_ERROR("Version file is not a JSON object");
         return newest;

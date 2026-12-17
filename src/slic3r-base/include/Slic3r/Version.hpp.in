@@ -5,6 +5,8 @@
 #define SLIC3R_VERSION "@SLIC3R_VERSION@"
 #define SLIC3R_BUILD_ID "@SLIC3R_BUILD_ID@"
 #define SLIC3R_COPYRIGHT_YEAR "@SLIC3R_COPYRIGHT_YEAR@"
+// ColorSlicer: its own version, see colorslicer-version.inc.
+#define COLORSLICER_VERSION "@COLORSLICER_VERSION@"
 
 namespace Slic3r {
     constexpr const char* APP_NAME = SLIC3R_APP_NAME;
@@ -12,4 +14,5 @@ namespace Slic3r {
     constexpr const char* VERSION = SLIC3R_VERSION;
     constexpr const char* BUILD_ID = SLIC3R_BUILD_ID;
     constexpr const char* COPYRIGHT_YEAR = SLIC3R_COPYRIGHT_YEAR;
+    constexpr const char* COLORSLICER = COLORSLICER_VERSION;
 }

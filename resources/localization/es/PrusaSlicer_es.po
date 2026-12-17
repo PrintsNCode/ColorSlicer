@@ -39671,3 +39671,13 @@ msgstr "error de zlib %d"
 #. Conservado de la traducción anterior
 msgid "~"
 msgstr "~"
+
+msgid "ColorSlicer {} is available."
+msgstr "ColorSlicer {} está disponible."
+
+msgid ""
+"Periodically check online whether a new version of ColorSlicer is available."
+" Profile updates of Prusa are checked separately."
+msgstr ""
+"Comprueba periódicamente en línea si hay una versión nueva de ColorSlicer. "
+"Las actualizaciones de perfiles de Prusa se comprueban por separado."

@@ -169,6 +169,17 @@ Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor:
 - Collapsible **Extruder print presets** list.
 - Complete Spanish translation (`resources/localization/es`).
 
+## New version notice
+
+ColorSlicer tells its users about a new ColorSlicer release (Preferences → *Notify about new versions*, on by
+default): it reads the latest release of this repository from the GitHub API, compares its tag with
+`COLORSLICER_VERSION` and shows *ColorSlicer X is available* with a button to the Releases page. New versions of
+PrusaSlicer itself arrive inside ColorSlicer releases. Profile updates of Prusa (printers, filaments, colors) are
+not affected: they keep coming from Prusa as before.
+
+**Releasing a version:** set `COLORSLICER_VERSION` in [`colorslicer-version.inc`](colorslicer-version.inc), commit,
+then push the tag `v` + that version. The Windows workflow refuses a tag that does not match.
+
 ## Building
 
 Follow [`doc/Build.md`](doc/Build.md) (build the dependencies first), configuring with

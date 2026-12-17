@@ -25,6 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Tag matches colorslicer-version.inc (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $line = Select-String -Path colorslicer-version.inc -Pattern 'set\(COLORSLICER_VERSION "([^"]+)"\)'
+          if (-not $line) { throw 'COLORSLICER_VERSION not found in colorslicer-version.inc' }
+          $version = $line.Matches[0].Groups[1].Value
+          if ('${{ github.ref_name }}' -ne "v$version") {
+              throw "Tag ${{ github.ref_name }} does not match COLORSLICER_VERSION $version. Change colorslicer-version.inc, then tag v$version."
+          }
+
       - name: CMake 3.27.9
         uses: jwlawson/actions-setup-cmake@v2
         with:

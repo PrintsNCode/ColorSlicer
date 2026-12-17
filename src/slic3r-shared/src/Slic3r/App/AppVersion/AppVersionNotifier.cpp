@@ -145,7 +145,8 @@ void AppVersionNotifier::on_versions_fetched(const Biz::AppVersion::OnlineVersio
     const AppConfigInteractor& app_config = AppServices::instance().app_config_interactor();
     const std::optional<Biz::AppVersion::OnlineVersion> to_notify = Biz::AppVersion::version_to_notify(
         online,
-        Semver(SLIC3R_VERSION),
+        // ColorSlicer: its own version, the releases on GitHub are ColorSlicer releases.
+        Semver(COLORSLICER_VERSION),
         m_last_notified,
         app_config.get<std::string>(k_skipped_release_key),
         app_config.get<std::string>(k_skipped_prerelease_key)
@@ -154,7 +155,7 @@ void AppVersionNotifier::on_versions_fetched(const Biz::AppVersion::OnlineVersio
         "App version check: online release {}, prerelease {}, running {}, notify: {}",
         version_text(online.release),
         version_text(online.prerelease),
-        SLIC3R_VERSION,
+        COLORSLICER_VERSION,
         to_notify ? to_notify->version.to_string() : "nothing"
     );
     if (!to_notify) {
@@ -171,8 +172,8 @@ void AppVersionNotifier::show(const Biz::AppVersion::OnlineVersion& online)
     const std::string version = online.version.to_string();
     const bool prerelease     = online.prerelease;
 
-    // TRN New version notification. {} is the version number, for example 2.9.6 or 3.0.0-alpha12.
-    const std::string text = Biz::_u8L("PrusaSlicer {} is available.");
+    // TRN New version notification (ColorSlicer). {} is the version, for example 3.0.0-beta1-colorslicer.3.
+    const std::string text = Biz::_u8L("ColorSlicer {} is available.");
 
     AppServices::instance().pop_notification_center().upsert_notification(
         PopNotificationData{
