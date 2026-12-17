@@ -7,6 +7,9 @@
 #define SLIC3R_COPYRIGHT_YEAR "@SLIC3R_COPYRIGHT_YEAR@"
 // ColorSlicer: its own version, see colorslicer-version.inc.
 #define COLORSLICER_VERSION "@COLORSLICER_VERSION@"
+// ColorSlicer: title of the main window, the official PrusaSlicer + this extension (also how a second
+// instance finds the first one on Windows).
+#define COLORSLICER_TITLE "@SLIC3R_APP_NAME@ @SLIC3R_VERSION@ + ColorSlicer.@COLORSLICER_NUMBER@"
 
 namespace Slic3r {
     constexpr const char* APP_NAME = SLIC3R_APP_NAME;
@@ -15,4 +18,5 @@ namespace Slic3r {
     constexpr const char* BUILD_ID = SLIC3R_BUILD_ID;
     constexpr const char* COPYRIGHT_YEAR = SLIC3R_COPYRIGHT_YEAR;
     constexpr const char* COLORSLICER = COLORSLICER_VERSION;
+    constexpr const char* WINDOW_TITLE = COLORSLICER_TITLE;
 }
