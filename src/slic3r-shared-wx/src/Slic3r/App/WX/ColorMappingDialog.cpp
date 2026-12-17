@@ -100,9 +100,9 @@ ColorMappingDialog::ColorMappingDialog(
         if (!row.matched) {
             auto* warning = new wxStaticText(scroll, wxID_ANY, u8(texts.not_loaded));
             warning->SetForegroundColour(wxColour(230, 120, 0));
-            wxFont small = warning->GetFont();
-            small.SetPointSize(std::max(small.GetPointSize() - 1, 8));
-            warning->SetFont(small);
+            wxFont note_font = warning->GetFont();
+            note_font.SetPointSize(std::max(note_font.GetPointSize() - 1, 8));
+            warning->SetFont(note_font);
             texts_column->Add(warning, 0);
         }
         left->Add(texts_column, 1, wxALIGN_CENTER_VERTICAL);
