@@ -169,7 +169,14 @@ SavePresetDialog::Item::Item(
         sizer->Add(new wxStaticLine(m_parent), 0, wxEXPAND | wxTOP | wxBOTTOM, BORDER_W);
 
     if (preset_selector) {
-        preset_selector->SetValue(true);
+        // ColorSlicer: only the main preset is saved by default; the tool presets are ticked one
+        // by one when they should be saved too.
+        const bool tool = m_kind == Domain::Preset::PresetKind::FdmToolPrint
+            || m_kind == Domain::Preset::PresetKind::SlaToolPrint;
+        m_selected = !tool;
+        preset_selector->SetValue(m_selected);
+        if (m_combo)
+            m_combo->Enable(m_selected);
         preset_selector->Bind(
             wxEVT_CHECKBOX,
             [&](wxCommandEvent& event)
