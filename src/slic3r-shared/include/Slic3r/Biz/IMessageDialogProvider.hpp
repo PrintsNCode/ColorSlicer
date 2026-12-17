@@ -72,6 +72,47 @@ public:
         }
     }
 
+    /// ColorSlicer: one color of the model in show_color_mapping_dialog().
+    struct ColorMappingRow
+    {
+        std::string label;   ///< "Extruder 1 of the project: Silver #D1D3D5"
+        std::string hex;     ///< "#RRGGBB"
+        int selection{0};    ///< Proposed target
+        bool matched{false}; ///< A loaded filament matches it
+    };
+    /// ColorSlicer: one extruder of the printer in show_color_mapping_dialog().
+    struct ColorMappingTarget
+    {
+        std::string label; ///< "Extruder 3: Black #000000 (loaded)"
+        std::string hex;   ///< Filament color, empty for an extruder without filament
+    };
+
+    /**
+     * @brief ColorSlicer: shows every color of the model next to the extruder that will print it
+     * and lets the user change them.
+     * @param callback Gets the chosen target of every row, or nullopt when cancelled. Providers
+     * without a user interface answer the proposed targets.
+     */
+    virtual void show_color_mapping_dialog(
+        const std::string& title,
+        const std::string& text,
+        const std::vector<ColorMappingRow>& rows,
+        const std::vector<ColorMappingTarget>& targets,
+        const std::function<void(std::optional<std::vector<int>>)>& callback
+    )
+    {
+        (void) title;
+        (void) text;
+        (void) targets;
+        if (callback) {
+            std::vector<int> selections;
+            for (const ColorMappingRow& row : rows) {
+                selections.push_back(row.selection);
+            }
+            callback(selections);
+        }
+    }
+
     virtual std::optional<StepLoadDialogResult> show_load_step_dialog(
         const std::string& filename,
         double linear_precision,

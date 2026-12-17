@@ -786,6 +786,37 @@ TEST_CASE("3MF of BambuStudio / OrcaSlicer - plates become beds", "[3mf][colors]
     CHECK((*plates.origins[1])[1] == Catch::Approx(0.));
 }
 
+TEST_CASE("Plates with different colors get their own printer group", "[3mf][colors]")
+{
+    Loaded3MF loaded = load_3mf(test_3mf_path("color_plate_groups.3mf"));
+    REQUIRE(loaded.file_plates.has_value());
+    REQUIRE(loaded.file_plates->instances.size() == 3);
+
+    Domain::Project project;
+    Domain::ImportedColors imported;
+    for (const Format::ColorImport::Rgba& color : loaded.file_colors)
+        imported.hex_colors.push_back(Format::ColorImport::to_hex(color));
+    imported.used             = loaded.file_colors_used;
+    project.imported_colors() = imported;
+    project.imported_plates() = loaded.file_plates;
+    project.model()           = std::move(loaded.model);
+
+    // Plate 1 paints colors 1-3, plate 2 prints color 3 only, plate 3 is empty and joins the first.
+    CHECK(FileLoadingLogic::plate_color_groups(project) == std::vector<size_t>{0, 1, 0});
+
+    // Same colors on every plate: one printer group is enough.
+    Loaded3MF same = load_3mf(test_3mf_path("color_plates.3mf"));
+    Domain::Project one_group;
+    Domain::ImportedColors same_colors;
+    for (const Format::ColorImport::Rgba& color : same.file_colors)
+        same_colors.hex_colors.push_back(Format::ColorImport::to_hex(color));
+    same_colors.used            = same.file_colors_used;
+    one_group.imported_colors() = same_colors;
+    one_group.imported_plates() = same.file_plates;
+    one_group.model()           = std::move(same.model);
+    CHECK(FileLoadingLogic::plate_color_groups(one_group).empty());
+}
+
 TEST_CASE("3MF of other applications without plates has no plates", "[3mf][colors]")
 {
     CHECK_FALSE(load_3mf(test_3mf_path("color_bambu.3mf")).file_plates.has_value());

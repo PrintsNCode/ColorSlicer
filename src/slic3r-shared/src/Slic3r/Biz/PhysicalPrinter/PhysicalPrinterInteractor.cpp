@@ -15,6 +15,8 @@
 #include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/IMessageDialogProvider.hpp"
 #include "Slic3r/Biz/Format/3mf/ColorImport.hpp"
+#include "Slic3r/Biz/ExtruderInteractor.hpp"
+#include "Slic3r/Biz/IUndoProvider.hpp"
 #include <fmt/format.h>
 #include "Slic3r/Domain/Preset/HwConfig.hpp"
 #include "Slic3r/Domain/Workbench.hpp"
@@ -428,80 +430,134 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     }
     std::vector<unsigned> new_extruder_of = fit.new_extruder_of;
     std::vector<bool> to_load(slots, false);
-    // Colors without a filament: the user decides which extruder prints them.
-    IMessageDialogProvider* dialogs = m_project_interactor.dialog_provider();
+    // Every color of the model with the extruder that will print it: the user checks and changes
+    // them at once. A color without a matching filament starts on the closest loaded one.
     namespace CI = Format::ColorImport;
-    for (const size_t i : fit.unmatched) {
-        const std::string& wanted = fit.old_colors[i];
-        std::vector<CI::Rgba> loaded_rgba;
-        std::vector<size_t> loaded_index;
-        for (size_t j = 0; j < slots; ++j) {
-            if (j < loaded.size() && !loaded[j].empty()) {
-                if (const std::optional<CI::Rgba> c = CI::parse_color(loaded[j])) {
-                    loaded_rgba.push_back(*c);
-                    loaded_index.push_back(j);
-                }
+    std::vector<CI::Rgba> loaded_rgba;
+    std::vector<size_t> loaded_index;
+    for (size_t j = 0; j < slots; ++j) {
+        if (j < loaded.size() && !loaded[j].empty()) {
+            if (const std::optional<CI::Rgba> c = CI::parse_color(loaded[j])) {
+                loaded_rgba.push_back(*c);
+                loaded_index.push_back(j);
             }
         }
-        int selection = static_cast<int>(new_extruder_of[i]) - 1;
-        if (const std::optional<CI::Rgba> c = CI::parse_color(wanted); c && !loaded_rgba.empty()) {
-            selection = static_cast<int>(loaded_index[CI::nearest_index(*c, loaded_rgba)]);
+    }
+    std::vector<size_t> row_extruder;
+    std::vector<IMessageDialogProvider::ColorMappingRow> rows;
+    for (size_t i = 0; i < slots; ++i) {
+        if (!fit.used[i]) {
+            continue;
         }
-
-        std::vector<std::string> choices;
-        for (size_t j = 0; j < slots; ++j) {
-            if (j < loaded.size() && !loaded[j].empty()) {
-                // TRN ColorSlicer choice. 1st {} extruder number, 2nd {} color like "Red #FF0000".
-                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: {} (loaded)")), j + 1, color_label(loaded[j])));
-            } else if (to_load[j]) {
-                // TRN ColorSlicer choice. 1st {} extruder number, 2nd {} color like "Red #FF0000".
-                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: {} (to load)")), j + 1, color_label(colors[j])));
-            } else {
-                // TRN ColorSlicer choice. {} is the extruder number.
-                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: empty, load this color there")), j + 1));
+        const bool matched = std::ranges::find(fit.unmatched, i) == fit.unmatched.end();
+        int selection      = static_cast<int>(new_extruder_of[i]) - 1;
+        if (!matched && !loaded_rgba.empty()) {
+            if (const std::optional<CI::Rgba> c = CI::parse_color(fit.old_colors[i])) {
+                selection = static_cast<int>(loaded_index[CI::nearest_index(*c, loaded_rgba)]);
             }
         }
+        rows.push_back({
+            // TRN ColorSlicer: a color of the model. 1st {} extruder number, 2nd {} color like "Silver #D1D3D5".
+            fmt::format(fmt::runtime(_u8L("Extruder {} of the project: {}")), i + 1, color_label(fit.old_colors[i])),
+            fit.old_colors[i],
+            selection,
+            matched
+        });
+        row_extruder.push_back(i);
+    }
+    std::vector<IMessageDialogProvider::ColorMappingTarget> targets;
+    for (size_t j = 0; j < slots; ++j) {
+        if (j < loaded.size() && !loaded[j].empty()) {
+            // TRN ColorSlicer choice. 1st {} extruder number, 2nd {} color like "Red #FF0000".
+            targets.push_back({fmt::format(fmt::runtime(_u8L("Extruder {}: {} (loaded)")), j + 1, color_label(loaded[j])), loaded[j]});
+        } else {
+            // TRN ColorSlicer choice. {} is the extruder number.
+            targets.push_back({fmt::format(fmt::runtime(_u8L("Extruder {}: empty, load the color there")), j + 1), std::string{}});
+        }
+    }
 
-        std::optional<int> picked;
+    if (!rows.empty()) {
+        std::optional<std::vector<int>> picked;
         bool answered = false;
+        IMessageDialogProvider* dialogs = m_project_interactor.dialog_provider();
+        const std::string title = _u8L("Sync colors with the printer");
+        const std::string text  = _u8L(
+            "Every color of the model prints with the extruder on its right. Change the ones you want; "
+            "the colors marked in orange are not loaded in the printer."
+        );
         if (dialogs != nullptr) {
-            dialogs->show_choice_dialog(
-                // TRN ColorSlicer dialog title.
-                _u8L("Color not loaded"),
-                // TRN ColorSlicer dialog. 1st {} color like "Copper #B87333", 2nd {} extruder number.
-                fmt::format(
-                    fmt::runtime(_u8L("{} (extruder {} of the project) is not loaded in the printer.\nWhich extruder should print it?")),
-                    color_label(wanted),
-                    i + 1
-                ),
-                choices,
-                selection,
-                [&picked, &answered](std::optional<int> answer)
+            dialogs->show_color_mapping_dialog(
+                title,
+                text,
+                rows,
+                targets,
+                [&picked, &answered](std::optional<std::vector<int>> answer)
                 {
-                    picked   = answer;
+                    picked   = std::move(answer);
                     answered = true;
                 }
             );
         } else {
-            picked   = selection;
+            std::vector<int> proposed;
+            for (const auto& row : rows) {
+                proposed.push_back(row.selection);
+            }
+            picked   = proposed;
             answered = true;
         }
-        if (!answered || !picked.has_value() || *picked < 0 || static_cast<size_t>(*picked) >= slots) {
+        if (!answered || !picked.has_value() || picked->size() != rows.size()) {
             // Cancelled: nothing changes.
             return false;
         }
-        const size_t j     = static_cast<size_t>(*picked);
-        new_extruder_of[i] = static_cast<unsigned>(j + 1);
-        if (j >= loaded.size() || loaded[j].empty()) {
-            colors[j]  = wanted;
-            to_load[j] = true;
+        for (size_t r = 0; r < rows.size(); ++r) {
+            const int target = (*picked)[r];
+            if (target < 0 || static_cast<size_t>(target) >= slots) {
+                continue;
+            }
+            const size_t i     = row_extruder[r];
+            const size_t j     = static_cast<size_t>(target);
+            new_extruder_of[i] = static_cast<unsigned>(j + 1);
+            if ((j >= loaded.size() || loaded[j].empty()) && !to_load[j]) {
+                // An empty extruder takes the color sent there first.
+                colors[j]  = fit.old_colors[i];
+                to_load[j] = true;
+            }
         }
+    }
+    {
+        std::string log;
+        for (size_t i = 0; i < slots; ++i) {
+            if (fit.used[i]) {
+                log += fmt::format("{}:{}->{} ", i + 1, fit.old_colors[i], new_extruder_of[i]);
+            }
+        }
+        SPDLOG_INFO("Connect color sync: model colors {}", log);
     }
 
     // An unused extruder without filament that is the target of nothing keeps its color; an extruder
     // that received a moved color shows it.
     m_project_interactor.apply_extruder_mapping(project_id, container_id, new_extruder_of);
     m_project_interactor.project_settings_interactor().set_colors_from_connect(project_id, container_id, colors);
+
+    // The extruders with a filament are switched on, the empty ones nothing prints with are off,
+    // so the printer group matches the printer even with an empty project.
+    {
+        ExtruderInteractor& extruders = m_project_interactor.extruder_interactor();
+        const std::vector<bool> used_now = extruders.used_extruders(project_id, container_id);
+        std::vector<bool> enabled(slots, false);
+        bool changed = false;
+        for (size_t j = 0; j < slots; ++j) {
+            const bool has_filament = j < loaded.size() && !loaded[j].empty();
+            const bool prints       = j < used_now.size() && used_now[j];
+            enabled[j]              = has_filament || prints || to_load[j];
+            if (enabled[j] != extruders.is_extruder_enabled(project_id, container_id, static_cast<unsigned int>(j + 1))) {
+                changed = true;
+            }
+        }
+        if (changed && std::ranges::any_of(enabled, [](bool e) { return e; })) {
+            extruders.merge_extruders(project_id, container_id, {}, enabled);
+        }
+    }
 
     std::string moves;
     for (size_t i = 0; i < slots; ++i) {
@@ -524,6 +580,8 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         // TRN ColorSlicer notification. {} is a list like "5 White #FFFFFF" (extruder and color).
         text += "\n" + fmt::format(fmt::runtime(_u8L("Load these filaments: {}.")), load_list);
     }
+    // Ctrl+Z brings back the colors of the project and its painting.
+    m_project_interactor.undo_provider().take_snapshot(UndoSnapshotType::EditExtruders);
     m_printer_preset_selector.warn(text);
     SPDLOG_INFO("Connect color sync: {}", text);
     return true;

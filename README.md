@@ -153,15 +153,24 @@ When you sync:
   `material.primary_color.color_rgba` and, if missing, any color field of the head's material package. Heads with
   no reported color keep theirs. If the printer reports no color at all, nothing changes.
 - **Model colors go to the most similar loaded filament** (CIE Lab, delta E ≤ 35, every filament takes one color).
-- **You choose for every other color.** A dialog says which color is not loaded and lists the extruders with
-  their filament (*loaded*), the ones waiting for a color (*to load*) and the empty ones; the closest loaded
-  filament is preselected. Cancel leaves everything as it was.
-- Object and part extruders and multi-material painting are remapped, so painting is never lost; extruders that
-  get a color are enabled. Each printer group is handled on its own; objects spread over several groups are left alone.
+- **You check every color in one window.** Two columns: each color of the model (swatch and name) and the
+  extruder that will print it (swatch, name, *loaded* or *empty*). Colors without a matching filament are marked
+  in orange and start on the closest loaded one. Pick another extruder in any row; an empty extruder takes that
+  color and you are told to load it. Cancel leaves everything as it was; Ctrl+Z undoes a sync.
+- **Extruders follow the printer.** Extruders with a filament are switched on and empty ones nothing prints with
+  are switched off, also with an empty project.
+- Object and part extruders and multi-material painting are remapped, so painting is never lost. Each printer
+  group is synced on its own; the other groups keep their colors.
+
+**Plates with different colors.** A BambuStudio / OrcaSlicer file whose plates print with different colors gets
+one printer group per set of colors (plates with the same colors share one). Every group has its own 8 extruder
+colors, so no plate loses a color to another one, and syncing the group of one bed leaves the other beds as they
+were.
 
 Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor::fit_model_to_extruder_colors` /
 `apply_extruder_mapping`, `ColorImport::plan_slots`, `PrinterPresetSelector::connect_material_colors`,
-`IMessageDialogProvider::show_choice_dialog`.
+`IMessageDialogProvider::show_color_mapping_dialog` (`WX/ColorMappingDialog`),
+`FileLoadingLogic::plate_color_groups` / `apply_imported_colors_by_group`.
 
 ### Other interface changes
 - **Discard all** in the unsaved-changes dialog.

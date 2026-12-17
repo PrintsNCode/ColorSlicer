@@ -220,24 +220,40 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         }
         m_physical_printer_interactor.load_physical_printers_from_3mf(project_id);
 
+        // ColorSlicer: plates of another slicer with different colors get a printer group each, so
+        // every bed keeps its own colors (8 per group) and syncing one group leaves the others.
+        std::vector<size_t> group_of_plate;
+        std::vector<ConfigContainer*> group_containers;
         if (added_project.config_containers().empty()) {
-            added_project.config_containers().emplace_back(std::make_unique<ConfigContainer>());
-            ConfigContainer* config_container = added_project.config_containers().back().get();
             const bool many_colors = added_project.imported_colors().has_value()
                 && std::count(added_project.imported_colors()->used.begin(), added_project.imported_colors()->used.end(), true) > 1;
-            m_preset_interactor.initialize_config_container_with_default(
-                *config_container, many_colors ? std::string("Prusa CORE One INDX") : std::string{}
-            );
+            const std::string printer_name = many_colors ? std::string("Prusa CORE One INDX") : std::string{};
+            group_of_plate = FileLoadingLogic::plate_color_groups(added_project);
+            const size_t group_count = group_of_plate.empty() ?
+                1 :
+                *std::ranges::max_element(group_of_plate) + 1;
+            for (size_t g = 0; g < group_count; ++g) {
+                added_project.config_containers().emplace_back(std::make_unique<ConfigContainer>());
+                ConfigContainer* config_container = added_project.config_containers().back().get();
+                m_preset_interactor.initialize_config_container_with_default(*config_container, printer_name);
+                group_containers.push_back(config_container);
+            }
+            if (group_count > 1) {
+                SPDLOG_INFO("Plates with different colors: {} printer groups", group_count);
+            }
         }
 
-        // Colors of a file written by another application become the colors of the extruders,
-        // unless the connected printer reports its loaded filaments (ColorSlicer): then those stay
-        // and every color of the file goes to the extruder with the most similar filament.
-        const std::vector<std::string> color_warnings = FileLoadingLogic::apply_imported_colors_to_loaded(
-            added_project,
-            *added_project.config_containers().front(),
-            loaded_colors
-        );
+        // Colors of a file written by another application become the colors of the extruders.
+        std::vector<std::string> color_warnings;
+        if (group_containers.size() > 1) {
+            FileLoadingLogic::apply_imported_colors_by_group(added_project, group_containers, group_of_plate);
+        } else {
+            color_warnings = FileLoadingLogic::apply_imported_colors_to_loaded(
+                added_project,
+                *added_project.config_containers().front(),
+                loaded_colors
+            );
+        }
         if (!color_warnings.empty()) {
             std::string text;
             for (const std::string& line : color_warnings)
@@ -248,12 +264,15 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         // Print settings of a file written by another application: written over the
         // selected print preset, so they show up as modified and can be reverted.
         if (!added_project.imported_print_settings().empty()) {
-            const auto print_report = Slic3r::Biz::Format::ForeignPrint::apply(
-                *added_project.config_containers().front(),
-                added_project.imported_print_settings()
-            );
+            const size_t containers = std::max<size_t>(group_containers.size(), 1);
+            for (size_t g = 0; g < containers; ++g) {
+                const auto print_report = Slic3r::Biz::Format::ForeignPrint::apply(
+                    group_containers.empty() ? *added_project.config_containers().front() : *group_containers[g],
+                    added_project.imported_print_settings()
+                );
+                (void) print_report;
+            }
             added_project.imported_print_settings().clear();
-            (void) print_report;
         }
 
         m_extruder_interactor.enable_used_extruders(project_id);
@@ -271,7 +290,18 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         }
 
         // ColorSlicer: every plate of a file written by another slicer becomes a bed, with its objects.
-        FileLoadingLogic::place_imported_plates(added_project, *added_project.config_containers().front());
+        if (added_project.imported_plates().has_value()) {
+            std::vector<ConfigContainer*> container_of_plate(
+                added_project.imported_plates()->instances.size(),
+                added_project.config_containers().front().get()
+            );
+            if (group_containers.size() > 1) {
+                for (size_t p = 0; p < container_of_plate.size() && p < group_of_plate.size(); ++p) {
+                    container_of_plate[p] = group_containers[std::min(group_of_plate[p], group_containers.size() - 1)];
+                }
+            }
+            FileLoadingLogic::place_imported_plates(added_project, container_of_plate);
+        }
 
         // Ensure bed selection is valid for the config container.
         const ConfigContainer& config_container{*added_project.config_containers().front()};

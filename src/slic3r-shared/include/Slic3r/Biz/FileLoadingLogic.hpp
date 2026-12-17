@@ -175,6 +175,12 @@ std::optional<Domain::ImportedColors> peek_obj_colors(const boost::filesystem::p
  * States past the end of extruder_of_state are left alone. All changes happen at once,
  * so the mapping may swap extruders.
  */
+/// ColorSlicer: remap_model_extruders() for some objects only.
+void remap_objects_extruders(
+    const std::vector<Domain::ModelObject*>& objects,
+    const std::vector<unsigned>& extruder_of_state
+);
+
 void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state);
 
 /**
@@ -207,7 +213,27 @@ std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_co
  * becomes a bed of @p config_container, with its objects where they were on the plate (centered on
  * the bed when they do not fit). Does nothing when the printer group already has more than one bed.
  */
-void place_imported_plates(Domain::Project& project, Domain::ConfigContainer& config_container);
+void place_imported_plates(
+    Domain::Project& project,
+    const std::vector<Domain::ConfigContainer*>& container_of_plate
+);
+
+/**
+ * ColorSlicer: printer group of every plate of a file written by another slicer, when its plates
+ * print with different colors (plates with the same colors share a group). Empty when one printer
+ * group is enough. Call before the colors are applied.
+ */
+std::vector<size_t> plate_color_groups(Domain::Project& project);
+
+/**
+ * ColorSlicer: like apply_imported_colors(), but every printer group gets the colors of its own
+ * plates, so no plate loses a color to another one.
+ */
+void apply_imported_colors_by_group(
+    Domain::Project& project,
+    const std::vector<Domain::ConfigContainer*>& group_containers,
+    const std::vector<size_t>& group_of_plate
+);
 
 /**
  * ColorSlicer: apply_imported_colors(), then the colors are arranged around the filaments loaded in

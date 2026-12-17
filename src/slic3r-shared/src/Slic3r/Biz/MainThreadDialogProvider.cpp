@@ -142,6 +142,36 @@ void MainThreadDialogProvider::show_rich_yesno_dialog(
     }
 }
 
+void MainThreadDialogProvider::show_color_mapping_dialog(
+    const std::string& title,
+    const std::string& text,
+    const std::vector<ColorMappingRow>& rows,
+    const std::vector<ColorMappingTarget>& targets,
+    const std::function<void(std::optional<std::vector<int>>)>& callback
+)
+{
+    // Empty vector: cancelled (rows are never empty when asked).
+    const std::optional<std::vector<int>> answer{call_and_wait<std::vector<int>>(
+        [title, text, rows, targets](IMessageDialogProvider& provider)
+        {
+            std::vector<int> result;
+            provider.show_color_mapping_dialog(
+                title,
+                text,
+                rows,
+                targets,
+                [&result](std::optional<std::vector<int>> picked) { result = picked.value_or(std::vector<int>{}); }
+            );
+            return result;
+        }
+    )};
+    if (callback) {
+        callback(
+            answer.has_value() && answer->size() == rows.size() ? answer : std::optional<std::vector<int>>{}
+        );
+    }
+}
+
 void MainThreadDialogProvider::show_choice_dialog(
     const std::string& title,
     const std::string& text,

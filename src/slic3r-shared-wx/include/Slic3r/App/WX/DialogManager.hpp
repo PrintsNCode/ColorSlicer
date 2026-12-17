@@ -47,6 +47,13 @@ public:
         const Button& no,
         const Button& cancel
     ) override;
+    void show_color_mapping_dialog(
+        const std::string& title,
+        const std::string& text,
+        const std::vector<ColorMappingRow>& rows,
+        const std::vector<ColorMappingTarget>& targets,
+        const std::function<void(std::optional<std::vector<int>>)>& callback
+    ) override;
     void show_choice_dialog(
         const std::string& title,
         const std::string& text,

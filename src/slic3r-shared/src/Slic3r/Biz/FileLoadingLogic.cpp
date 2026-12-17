@@ -1350,7 +1350,10 @@ ProjectLoadData load_file_as_project(
     return {convert_to_project(std::move(loaded_3mf), dialog_provider), vendor_bundles};
 }
 
-void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state)
+void remap_objects_extruders(
+    const std::vector<ModelObject*>& objects,
+    const std::vector<unsigned>& extruder_of_state
+)
 {
     using Domain::TriangleSelector::TriangleStateType;
 
@@ -1363,7 +1366,9 @@ void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& ex
             state_remap.emplace(static_cast<TriangleStateType>(from), static_cast<TriangleStateType>(to));
     }
 
-    for (ModelObject* object : model.objects) {
+    for (ModelObject* object : objects) {
+        if (object == nullptr)
+            continue;
         for (ModelVolume* volume : object->volumes) {
             if (const std::optional<ConfigItem> extruder = volume->volume_settings.overrides.get("extruder");
                 extruder.has_value() && extruder->get<int>() >= 1
@@ -1382,6 +1387,11 @@ void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& ex
             volume->mm_segmentation_facets.set_data(selector.serialize());
         }
     }
+}
+
+void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state)
+{
+    remap_objects_extruders(model.objects, extruder_of_state);
 }
 
 std::vector<unsigned> map_colors_to_extruders(
@@ -1446,55 +1456,173 @@ void apply_imported_colors(Domain::Project& project, Domain::ConfigContainer& co
     remap_model_extruders(project.model(), plan.extruder_of_file_color);
 }
 
-std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_count)
+namespace {
+/// ColorSlicer: marks in @p used the extruders (states) @p object prints with.
+void mark_object_used(const ModelObject& object, std::vector<bool>& used)
 {
-    std::vector<bool> used(slot_count, false);
     const auto mark = [&used](int extruder) {
         const int e = extruder <= 0 ? 1 : extruder;
         if (static_cast<size_t>(e) <= used.size())
             used[static_cast<size_t>(e) - 1] = true;
     };
-    for (const ModelObject* object : model.objects) {
-        if (object == nullptr)
+    const ConfigItem* object_extruder = object.object_settings.items.find("extruder");
+    const int object_e = object_extruder ? object_extruder->get<int>() : 0;
+    for (const ModelVolume* volume : object.volumes) {
+        if (volume == nullptr || !volume->is_model_part())
             continue;
-        const ConfigItem* object_extruder = object->object_settings.items.find("extruder");
-        const int object_e = object_extruder ? object_extruder->get<int>() : 0;
-        for (const ModelVolume* volume : object->volumes) {
-            if (volume == nullptr || !volume->is_model_part())
-                continue;
-            const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
-            mark(v.has_value() && v->get<int>() > 0 ? v->get<int>() : object_e);
-            if (volume->is_mm_painted()) {
-                const std::vector<bool>& states = volume->mm_segmentation_facets.get_data().used_states;
-                for (size_t s = 1; s < states.size() && s <= slot_count; ++s)
-                    if (states[s])
-                        used[s - 1] = true;
-            }
+        const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
+        mark(v.has_value() && v->get<int>() > 0 ? v->get<int>() : object_e);
+        if (volume->is_mm_painted()) {
+            const std::vector<bool>& states = volume->mm_segmentation_facets.get_data().used_states;
+            for (size_t s = 1; s < states.size() && s <= used.size(); ++s)
+                if (states[s])
+                    used[s - 1] = true;
         }
     }
+}
+
+/// ColorSlicer: for every object of the model, the first plate that has one of its instances.
+std::vector<std::optional<size_t>> object_plates(Domain::Project& project)
+{
+    std::vector<std::optional<size_t>> plate_of(project.model().objects.size());
+    if (!project.imported_plates().has_value())
+        return plate_of;
+    const auto& plates = project.imported_plates()->instances;
+    for (size_t p = 0; p < plates.size(); ++p)
+        for (const auto& [o, i] : plates[p])
+            if (o < plate_of.size() && !plate_of[o].has_value())
+                plate_of[o] = p;
+    return plate_of;
+}
+} // namespace
+
+std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_count)
+{
+    std::vector<bool> used(slot_count, false);
+    for (const ModelObject* object : model.objects)
+        if (object != nullptr)
+            mark_object_used(*object, used);
     return used;
 }
 
-void place_imported_plates(Domain::Project& project, Domain::ConfigContainer& config_container)
+std::vector<size_t> plate_color_groups(Domain::Project& project)
+{
+    if (!project.imported_colors().has_value() || !project.imported_plates().has_value())
+        return {};
+    const size_t plate_count = project.imported_plates()->instances.size();
+    if (plate_count < 2)
+        return {};
+    const size_t color_count = project.imported_colors()->hex_colors.size();
+
+    std::vector<std::vector<bool>> used(plate_count, std::vector<bool>(color_count, false));
+    const std::vector<std::optional<size_t>> plate_of = object_plates(project);
+    for (size_t o = 0; o < plate_of.size(); ++o)
+        if (plate_of[o].has_value() && project.model().objects[o] != nullptr)
+            mark_object_used(*project.model().objects[o], used[*plate_of[o]]);
+
+    // Plates that print with the same colors share a printer group; a plate without colors joins
+    // the first group.
+    std::vector<size_t> group_of(plate_count, 0);
+    std::vector<std::vector<bool>> group_colors;
+    for (size_t p = 0; p < plate_count; ++p) {
+        if (std::ranges::none_of(used[p], [](bool u) { return u; }))
+            continue;
+        const auto it = std::ranges::find(group_colors, used[p]);
+        if (it != group_colors.end()) {
+            group_of[p] = static_cast<size_t>(it - group_colors.begin());
+        } else {
+            group_of[p] = group_colors.size();
+            group_colors.push_back(used[p]);
+        }
+    }
+    if (group_colors.size() < 2)
+        return {};
+    return group_of;
+}
+
+void apply_imported_colors_by_group(
+    Domain::Project& project,
+    const std::vector<Domain::ConfigContainer*>& group_containers,
+    const std::vector<size_t>& group_of_plate
+)
+{
+    if (!project.imported_colors().has_value() || group_containers.empty())
+        return;
+    const Domain::ImportedColors imported = std::move(*project.imported_colors());
+    project.imported_colors().reset();
+
+    std::vector<Format::ColorImport::Rgba> file_colors;
+    for (const std::string& hex : imported.hex_colors)
+        file_colors.push_back(Format::ColorImport::parse_color(hex).value_or(Format::ColorImport::Rgba{}));
+
+    // Objects of every group; objects on no plate go with the first group.
+    std::vector<std::vector<ModelObject*>> objects(group_containers.size());
+    const std::vector<std::optional<size_t>> plate_of = object_plates(project);
+    for (size_t o = 0; o < project.model().objects.size(); ++o) {
+        size_t g = 0;
+        if (o < plate_of.size() && plate_of[o].has_value() && *plate_of[o] < group_of_plate.size())
+            g = std::min(group_of_plate[*plate_of[o]], group_containers.size() - 1);
+        objects[g].push_back(project.model().objects[o]);
+    }
+
+    for (size_t g = 0; g < group_containers.size(); ++g) {
+        Domain::ConfigContainer& config_container = *group_containers[g];
+        if (config_container.print_technology() != Domain::PrinterTechnology::FFF)
+            continue;
+        std::vector<bool> used(file_colors.size(), false);
+        for (const ModelObject* object : objects[g])
+            if (object != nullptr)
+                mark_object_used(*object, used);
+
+        const size_t slot_count = std::max<size_t>(
+            static_cast<size_t>(std::max<int>(config_container.selected_preset().hw_config.material_slot_count(), 0)),
+            1
+        );
+        const Format::ColorImport::ExtruderPlan plan =
+            Format::ColorImport::plan_extruders(file_colors, used, slot_count);
+        if (plan.extruder_colors.empty())
+            continue;
+        if (ConfigItem* item = config_container.project_settings().items.find("extruder_colour")) {
+            std::vector<std::string> colors = item->get<std::vector<std::string>>();
+            colors.resize(std::max(colors.size(), plan.extruder_colors.size()));
+            for (size_t i = 0; i < plan.extruder_colors.size(); ++i)
+                colors[i] = Format::ColorImport::to_hex(plan.extruder_colors[i]);
+            item->set(colors);
+        }
+        remap_objects_extruders(objects[g], plan.extruder_of_file_color);
+    }
+}
+
+void place_imported_plates(
+    Domain::Project& project,
+    const std::vector<Domain::ConfigContainer*>& container_of_plate
+)
 {
     if (!project.imported_plates().has_value())
         return;
     const Domain::ImportedPlates plates = std::move(*project.imported_plates());
     project.imported_plates().reset();
-    // Only a fresh printer group with its single bed: never rearrange beds the user already has.
-    if (plates.instances.empty() || config_container.bed_instances().size() != 1)
+    if (plates.instances.empty() || container_of_plate.size() != plates.instances.size())
         return;
-
-    const auto& bed_box                 = config_container.bed().contour_aabb();
-    const Vec2d bed_size                = bed_box.max - bed_box.min;
-    const Vec2d bed_center              = 0.5 * (bed_box.min + bed_box.max);
-    // Beds far apart while loading; the scene lays them out side by side afterwards and moves
-    // every instance with its bed.
-    const double stride = 3. * std::max(bed_size.x(), bed_size.y()) + 1000.;
+    // Only fresh printer groups with their single bed: never rearrange beds the user already has.
+    std::map<Domain::ConfigContainer*, size_t> beds_used;
+    for (Domain::ConfigContainer* container : container_of_plate) {
+        if (container == nullptr || container->bed_instances().size() != 1)
+            return;
+        beds_used[container] = 0;
+    }
 
     auto& objects = project.model().objects;
     for (size_t p = 0; p < plates.instances.size(); ++p) {
-        if (p > 0)
+        Domain::ConfigContainer& config_container = *container_of_plate[p];
+        const auto& bed_box    = config_container.bed().contour_aabb();
+        const Vec2d bed_size   = bed_box.max - bed_box.min;
+        const Vec2d bed_center = 0.5 * (bed_box.min + bed_box.max);
+        // Beds far apart while loading; the scene lays them out afterwards and moves every
+        // instance with its bed.
+        const double stride = 3. * std::max(bed_size.x(), bed_size.y()) + 1000.;
+
+        if (beds_used[&config_container]++ > 0)
             config_container.add_bed_instance();
         Domain::BedInstance& bed = *config_container.bed_instances().back();
         const Vec2d bed_offset(static_cast<double>(p) * stride, 0.);

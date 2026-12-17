@@ -1,4 +1,5 @@
 #include "Slic3r/App/WX/DialogManager.hpp"
+#include "Slic3r/App/WX/ColorMappingDialog.hpp"
 
 #include "Slic3r/App/WX/WebView/WebViewFactory.hpp"
 #include "Slic3r/App/WX/MsgDialog.hpp"
@@ -304,6 +305,39 @@ void DialogManager::show_yesnocancel_dialog(
             cancel.second();
         }
         break;
+    }
+}
+
+void DialogManager::show_color_mapping_dialog(
+    const std::string& title,
+    const std::string& text,
+    const std::vector<ColorMappingRow>& rows,
+    const std::vector<ColorMappingTarget>& targets,
+    const std::function<void(std::optional<std::vector<int>>)>& callback
+)
+{
+    std::vector<ColorMappingDialog::Row> dialog_rows;
+    for (const ColorMappingRow& row : rows) {
+        dialog_rows.push_back({row.label, row.hex, row.selection, row.matched});
+    }
+    std::vector<ColorMappingDialog::Target> dialog_targets;
+    for (const ColorMappingTarget& target : targets) {
+        dialog_targets.push_back({target.label, target.hex});
+    }
+    const ColorMappingDialog::Texts texts{
+        title,
+        text,
+        // TRN ColorSlicer: header of the left column of the color sync dialog.
+        _L("Color in the model").ToUTF8().data(),
+        // TRN ColorSlicer: header of the right column of the color sync dialog.
+        _L("Filament in the printer").ToUTF8().data(),
+        // TRN ColorSlicer: under a color of the model that no loaded filament matches.
+        _L("Not loaded in the printer").ToUTF8().data()
+    };
+    ColorMappingDialog dialog(wxTheApp->GetTopWindow(), texts, dialog_rows, dialog_targets);
+    const bool accepted = dialog.ShowModal() == wxID_OK;
+    if (callback) {
+        callback(accepted ? std::optional<std::vector<int>>(dialog.selections()) : std::nullopt);
     }
 }
 

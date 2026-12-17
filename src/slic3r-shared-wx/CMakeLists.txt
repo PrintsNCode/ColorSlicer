@@ -29,6 +29,8 @@ set(SLIC3R_SHARED_WX_FILES
         src/Slic3r/App/WX/I18N.cpp
         include/Slic3r/App/WX/DialogManager.hpp
         src/Slic3r/App/WX/DialogManager.cpp
+        include/Slic3r/App/WX/ColorMappingDialog.hpp
+        src/Slic3r/App/WX/ColorMappingDialog.cpp
         include/Slic3r/App/WX/FileExplorerHandler.hpp
         src/Slic3r/App/WX/FileExplorerHandler.cpp
         include/Slic3r/App/WX/UrlProtocolRegistration.hpp
