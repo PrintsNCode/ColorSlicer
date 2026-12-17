@@ -5704,4 +5704,37 @@ void PresetInteractor::update_print_tool_cbi(
     );
 }
 
+void PresetInteractor::select_materials_by_type(const PreferredMaterialTypes& material_types)
+{
+    Domain::Preset::SelectedPreset& selected = mutable_selected_printer_preset();
+    const auto& p                            = get_or_fail_project_context(m_selected_project_id);
+    const auto& hw_config                    = selected.hw_config;
+
+    ListenerInvokeLaterBag bag;
+    bool changed = false;
+    for (size_t n = hw_config.material_slot_count(), slot_index = 0; slot_index < n; ++slot_index) {
+        if (slot_index >= selected.materials.size()) {
+            break;
+        }
+        const MaterialPresetProjectView view(
+            m_workbench.preset_bundle(),
+            p.runtime_presets,
+            hw_config.id,
+            selected.printer.id,
+            selected.print.id,
+            slot_index
+        );
+        const std::string id = preferred_material_id(view, material_types, slot_index);
+        if (id.empty() || id == selected.materials[slot_index].id) {
+            continue;
+        }
+        select_material_preset_internal(slot_index, id, false, std::nullopt, bag);
+        changed = true;
+    }
+    if (changed) {
+        bag.add([this] { invoke_slicing_input_changed(); });
+        m_backup_store.invalidate_backup(m_selected_project_id);
+    }
+}
+
 } // namespace Slic3r::Biz::Preset

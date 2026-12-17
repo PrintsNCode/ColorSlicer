@@ -420,6 +420,11 @@ public:
      */
     void select_material_preset(size_t material_index, const std::string& id, bool user = false, const std::optional<std::string>& matdb_uuid = std::nullopt);
     /**
+     * @brief ColorSlicer: in every slot whose type @p material_types names, selects the material
+     * preset of that type (as picking a Connect printer does), the other slots stay.
+     */
+    void select_materials_by_type(const PreferredMaterialTypes& material_types);
+    /**
      * @param user - set this to true if action came from user (e.g. clicking a button)
      * so this would invalidate Project in a BackupStore and make the selection the last
      * selected one, see load_preset_bundle()

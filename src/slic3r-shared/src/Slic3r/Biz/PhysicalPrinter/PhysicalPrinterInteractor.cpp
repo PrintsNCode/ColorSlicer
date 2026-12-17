@@ -415,6 +415,11 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
 
     const Domain::SelectionId project_id   = m_current_project_id;
     const Domain::SelectionId container_id = m_current_container_id;
+
+    // Every head with a filament gets the material preset of its type, also the heads the model
+    // does not use (picking the printer does it only when the printer was not selected yet).
+    m_preset_interactor.select_materials_by_type(connect_material_types(*printer));
+
     ProjectInteractor::ColorFit fit =
         m_project_interactor.fit_model_to_extruder_colors(project_id, container_id, loaded, {}, false);
     const size_t slots = fit.colors.size();
@@ -537,7 +542,6 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     // An unused extruder without filament that is the target of nothing keeps its color; an extruder
     // that received a moved color shows it.
     m_project_interactor.apply_extruder_mapping(project_id, container_id, new_extruder_of);
-    m_project_interactor.project_settings_interactor().set_colors_from_connect(project_id, container_id, colors);
 
     // The extruders with a filament are switched on, the empty ones nothing prints with are off,
     // so the printer group matches the printer even with an empty project.
@@ -557,6 +561,16 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         if (changed && std::ranges::any_of(enabled, [](bool e) { return e; })) {
             extruders.merge_extruders(project_id, container_id, {}, enabled);
         }
+    }
+
+    // Last: selecting materials and extruders must not put other colors over the printer ones.
+    m_project_interactor.project_settings_interactor().set_colors_from_connect(project_id, container_id, colors);
+    {
+        std::string log;
+        for (size_t j = 0; j < slots; ++j) {
+            log += fmt::format("{}:{}{} ", j + 1, colors[j], j < loaded.size() && !loaded[j].empty() ? "" : "(no filament)");
+        }
+        SPDLOG_INFO("Connect color sync: extruder colors {}", log);
     }
 
     std::string moves;
