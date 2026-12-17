@@ -3,6 +3,11 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
+## v3.0.0-beta1-colorslicer.3 (2026-12-17)
+Tools with the same settings are saved as one tool print preset (unticked identical tools follow the saved one);
+*Keep all* in the unsaved changes dialog; the save dialog ticks only the main preset; Spanish *Guardar ajuste*.
+[Notes](doc/releases/v3.0.0-beta1-colorslicer.3.md)
+
 ## v3.0.0-beta1-colorslicer.2 (2026-12-17)
 Sync button next to the printer preset cog; colors sync only on demand (opening a 3MF keeps its colors); a dialog
 shows every model color next to the extruder that prints it, with swatches, to check and change; syncing

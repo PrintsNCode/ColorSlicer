@@ -42,7 +42,7 @@ GitHub Windows runner (free for public repositories).
 1. Open the repository → **Actions** → **ColorSlicer Windows** → **Run workflow** (branch `colorslicer`).
 2. Wait. The first run compiles all dependencies (about 2-3 h); the result is cached, so later runs are shorter.
 3. When it turns green, open the run → **Artifacts** → `ColorSlicer-windows-x64` and download the zip.
-4. To publish it: push a tag such as `v3.0.0-beta1-colorslicer.2`; the workflow attaches the zip to that Release.
+4. To publish it: push a tag such as `v3.0.0-beta1-colorslicer.3`; the workflow attaches the zip to that Release.
 
 If the first run fails, open the failing step and read the last lines of its log; that is where to look.
 
