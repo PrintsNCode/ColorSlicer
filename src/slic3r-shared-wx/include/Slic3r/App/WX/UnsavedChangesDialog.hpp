@@ -48,6 +48,8 @@ private:
     void compare();
     void show_current_diffs();
     void discard_all_remaining();
+    /// ColorSlicer: "Keep" for this step and every following one.
+    void keep_all_remaining();
     /** @brief Returns kind of the presets which diffs are currently shown. */
     PresetSwitchKindId current_kind_id() const;
     void update_transfer_button(PresetSwitchKindId kind_id);
@@ -91,6 +93,7 @@ private:
     wxButton* m_discard_btn{nullptr};
     // ColorSlicer: discards this step and every step left in one click.
     wxButton* m_discard_all_btn{nullptr};
+    wxButton* m_keep_all_btn{nullptr};
 
     Biz::Preset::PresetSelectionNames m_preset_names;
     Biz::Preset::PresetSelectionNames m_preset_names_new;

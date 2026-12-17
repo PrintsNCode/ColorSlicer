@@ -236,6 +236,30 @@ void UnsavedChangesDialog::add_buttons(wxBoxSizer* buttons)
         );
     }
 
+    if (m_config_new && m_diffs_per_kind.size() > 1) {
+        // ColorSlicer: "Keep" / "Transfer" for this step and every following one.
+        add_btn(
+            &m_keep_all_btn,
+            "paste_menu",
+            Biz::Preset::PresetDiffOperation::Transfer,
+            _L("Keep all"),
+            [this]() { return m_is_enabled_transfer && m_tree->has_selection(); },
+            [this]() { keep_all_remaining(); }
+        );
+        m_keep_all_btn->Bind(
+            wxEVT_ENTER_WINDOW,
+            [this](wxMouseEvent& e)
+            {
+                m_bottom_info_line->SetLabel(
+                    _L("The selected changes of this step and of all the following steps will be kept.")
+                );
+                m_bottom_info_line->Show();
+                Layout();
+                Refresh();
+            }
+        );
+    }
+
     add_btn(&m_discard_btn, "exit", Biz::Preset::PresetDiffOperation::Discard, _L("Discard"));
 
     if (m_diffs_per_kind.size() > 1) {
@@ -385,6 +409,9 @@ void UnsavedChangesDialog::show_current_diffs()
     if (m_discard_all_btn) {
         m_discard_all_btn->Show(m_exit_queue > 1);
     }
+    if (m_keep_all_btn) {
+        m_keep_all_btn->Show(m_exit_queue > 1);
+    }
 
     show_info_line(PresetDiffOperation::Undef);
 }
@@ -397,6 +424,18 @@ void UnsavedChangesDialog::discard_all_remaining()
     }
     m_exit_queue = 0;
     this->EndModal(wxID_CLOSE);
+}
+
+void UnsavedChangesDialog::keep_all_remaining()
+{
+    // Every step as with "Keep": stops at a step where keeping is not possible, the user decides there.
+    while (m_exit_queue > 0 && m_is_enabled_transfer && m_tree->has_selection()) {
+        const size_t before = m_exit_queue;
+        process_button_click(PresetDiffOperation::Transfer);
+        if (m_exit_queue == before) {
+            break;
+        }
+    }
 }
 
 UnsavedChangesDialog::PresetSwitchKindId UnsavedChangesDialog::current_kind_id() const

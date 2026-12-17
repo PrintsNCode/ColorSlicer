@@ -39716,3 +39716,13 @@ msgstr "error de zlib %d"
 #. Conservado de la traducción anterior
 msgid "~"
 msgstr "~"
+
+msgid "Keep all"
+msgstr "Mantener todo"
+
+msgid ""
+"The selected changes of this step and of all the following steps will be "
+"kept."
+msgstr ""
+"Se mantendrán los cambios seleccionados de este paso y de todos los "
+"siguientes."
