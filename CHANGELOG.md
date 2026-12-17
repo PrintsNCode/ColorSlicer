@@ -7,6 +7,8 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 Versions now read <PrusaSlicer beta>.<release> (1.03, then 2.01 on beta2).
 Tools with the same settings are saved as one tool print preset (unticked identical tools follow the saved one);
 *Keep all* in the unsaved changes dialog; the save dialog ticks only the main preset; Spanish *Guardar ajuste*.
+Filaments: removing a preset no longer closes the app, *Mine* filter and trash button for your presets,
+*Apply to all PLA* (same filament type only), foldable *Filaments* list in the sidebar.
 [Notes](doc/releases/v3.0.0-beta1-colorslicer.3.md)
 
 ## v3.0.0-beta1-colorslicer.2 (2026-12-17)

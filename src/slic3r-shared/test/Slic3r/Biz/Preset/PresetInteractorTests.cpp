@@ -1766,3 +1766,52 @@ TEST_CASE("New project gets the last selected printer configuration", "[PresetIn
         );
     }
 }
+
+TEST_CASE_METHOD(LoadedProjectInteractorFixture, "ColorSlicer: a material preset is offered only to the slots of the same filament type", "[PresetInteractor][preset][ColorSlicer]")
+{
+    using Slic3r::Domain::Preset::PresetKind;
+
+    project_interactor.new_project();
+    auto& preset_interactor = project_interactor.preset_interactor();
+    preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Discard;
+
+    // A CORE One with an MMU: a single tool with more material slots.
+    const auto& printer_configs = workbench.preset_bundle().printer_configs;
+    auto mmu_config    = printer_configs.at(find_printer_config_id("c1-default"));
+    mmu_config.feeders = printer_configs.at(find_printer_config_id("xl-5t")).feeders;
+    REQUIRE(preset_interactor.select_external_printer_config(mmu_config).has_value());
+
+    const auto& selected_preset = preset_interactor.selected_printer_preset();
+    REQUIRE(selected_preset.materials.size() > 2);
+
+    // Slot 1 gets a PETG, the other slots keep the default (PLA) material.
+    const auto* petg = find_by_name(preset_interactor.material_presets().at(1).items(), "Prusament PETG");
+    REQUIRE(petg != nullptr);
+    preset_interactor.select_material_preset(1, petg->id, true);
+    REQUIRE(preset_interactor.selected_material_type(1) == "PETG");
+    const std::string type = preset_interactor.selected_material_type(0);
+    REQUIRE(type == preset_interactor.selected_material_type(2));
+    REQUIRE(type != "PETG");
+
+    // A user preset saved from slot 0, the other slots still use the system preset.
+    preset_interactor.save_user_preset(PresetKind::FdmMaterial, 0);
+    REQUIRE(preset_interactor.is_user_preset_selected(PresetKind::FdmMaterial, 0));
+    const std::string user_material_id = selected_preset.materials.at(0).id;
+
+    const std::vector<size_t> slots = preset_interactor.same_type_material_slots(0);
+    CHECK(std::ranges::find(slots, size_t{1}) == slots.end());
+    CHECK(std::ranges::find(slots, size_t{2}) != slots.end());
+    for (size_t slot : slots) {
+        CHECK(preset_interactor.selected_material_type(slot) == type);
+    }
+
+    // Applied: no slot is left to offer it to.
+    for (size_t slot : slots) {
+        preset_interactor.select_material_preset(slot, user_material_id, true);
+    }
+    CHECK(preset_interactor.same_type_material_slots(0).empty());
+    CHECK(selected_preset.materials.at(1).id == petg->id);
+
+    // The PETG of slot 1 is not offered to the PLA slots.
+    CHECK(preset_interactor.same_type_material_slots(1).empty());
+}

@@ -17,6 +17,7 @@ MaterialSelectionRow::MaterialSelectionRow(
     FnIndexClicked on_favorite_clicked,
     FnChecked is_favorite_checked,
     FnClicked on_cog_clicked,
+    FnIndexClicked on_remove_clicked,
     size_t& material_index,
     Biz::Preset::PresetInteractor& preset_interactor,
     Biz::PhysicalPrinter::PhysicalPrinterInteractor& physical_printer_interactor
@@ -28,6 +29,7 @@ MaterialSelectionRow::MaterialSelectionRow(
     m_on_favorite_clicked(on_favorite_clicked),
     m_is_favorite_checked(is_favorite_checked),
     m_on_cog_clicked(on_cog_clicked),
+    m_on_remove_clicked(on_remove_clicked),
     m_preset_interactor(preset_interactor),
     m_physical_printer_interactor(physical_printer_interactor)
 {
@@ -86,6 +88,10 @@ MaterialSelectionRow::MaterialSelectionRow(
         m_on_cog_clicked();
     };
 
+    // TRN ColorSlicer tooltip of the trash button of a filament the user saved.
+    m_remove_btn = add_button(Render::Icon::DeleteBtnIcon, Biz::_u8L("Remove this preset"));
+    m_remove_btn->callbacks().action = [this]() { m_on_remove_clicked(m_index); };
+
     m_favorite_btn = add_button(Render::Icon::Star, Biz::_u8L("Add to favorites"));
     m_favorite_btn->callbacks().action = [this]()
     {
@@ -104,18 +110,20 @@ void MaterialSelectionRow::update_status_indicator()
     const auto preset_type = [this]
     {
         const auto& selected = m_preset_interactor.selected_printer_preset();
-        const auto* type =
-            m_preset_interactor
-                .get_material_preset(
-                    selected.hw_config.id,
-                    selected.printer.id,
-                    selected.print.id,
-                    m_material_index,
-                    m_state->id
-                )
-                .first.get()
-                .config_box()
-                .items.find("filament_type");
+        // ColorSlicer: the list may still show a preset just removed, while it is refilled.
+        const auto* preset = m_preset_interactor
+                                 .get_material_preset_unsafe(
+                                     selected.hw_config.id,
+                                     selected.printer.id,
+                                     selected.print.id,
+                                     m_material_index,
+                                     m_state->id
+                                 )
+                                 .first;
+        if (preset == nullptr) {
+            return std::string{};
+        }
+        const auto* type = preset->config_box().items.find("filament_type");
         return type != nullptr ? type->get<std::string>() : std::string{};
     };
     const Biz::PhysicalPrinter::LoadedMaterial loaded = Biz::PhysicalPrinter::loaded_material(
@@ -161,7 +169,13 @@ void MaterialSelectionRow::hovered_updated_internal()
 
 void MaterialSelectionRow::update_buttons_visibility()
 {
-    m_cog_btn->set_visible(hovered() || m_cog_btn->hovered());
+    if (m_remove_btn == nullptr) {
+        m_cog_btn->set_visible(hovered() || m_cog_btn->hovered());
+        return;
+    }
+    const bool shown = hovered() || m_cog_btn->hovered() || m_remove_btn->hovered();
+    m_cog_btn->set_visible(shown);
+    m_remove_btn->set_visible(shown && m_state->origin == Domain::Preset::PresetOrigin::User);
 }
 
 } // namespace Slic3r::App

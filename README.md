@@ -175,7 +175,10 @@ Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor:
 ### Other interface changes
 - **Discard all** in the unsaved-changes dialog.
 - **Delete user print presets** with the trash button next to the print preset (same removal as the *Remove preset* button of the print settings).
-- Collapsible **Extruder print presets** list.
+- Collapsible **Extruder print presets** list, and collapsible **Filaments** list.
+- **Keep all** next to *Discard all*; tools with the same settings are saved as one tool print preset.
+- Filament profiles: **Mine** filter (your saved filament presets), trash button on them, and **Apply to all PLA**
+  (or the type of the selected filament) to put it on every extruder with the same filament type.
 - Complete Spanish translation (`resources/localization/es`).
 
 ## New version notice

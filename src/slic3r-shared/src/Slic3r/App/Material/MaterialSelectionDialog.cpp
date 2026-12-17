@@ -12,9 +12,12 @@
 #include "Slic3r/App/Material/MaterialSettingsDialog.hpp"
 #include "Slic3r/App/AppConfigInteractor.hpp"
 #include "Slic3r/App/PrinterSearchFunction.hpp"
+#include "Slic3r/App/UserPresetRemoval.hpp"
+#include "Slic3r/App/Material/MaterialApplyToSameType.hpp"
 
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
+#include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
 #include "Slic3r/Biz/I18N.hpp"
 
 #include <boost/locale.hpp>
@@ -26,6 +29,13 @@ namespace Slic3r::App {
 
 constexpr size_t presets_tab_index   = 0;
 constexpr size_t materials_tab_index = 1;
+
+static std::string mine_filter_label()
+{
+    // TRN ColorSlicer: filter button next to All, PLA, PETG, ASA. Shows the filament presets
+    // saved by the user. Keep it short.
+    return Biz::_u8L("Mine");
+}
 
 static bool is_favorite(const Biz::Preset::PresetItem& preset_item)
 {
@@ -187,6 +197,7 @@ void MaterialSelectionDialog::set_material_index(size_t material_index)
     m_project_id = project_id;
 
     update_preset_list();
+    refresh_apply_same_type_button();
 
     update_material_filter();
     update_row_status_indicators();
@@ -227,6 +238,7 @@ void MaterialSelectionDialog::on_reset()
 
     update_current_context();
     update_preset_list();
+    refresh_apply_same_type_button();
 }
 
 void MaterialSelectionDialog::close_action()
@@ -238,6 +250,7 @@ void MaterialSelectionDialog::on_about_to_show()
 {
     m_project_interactor.connect_favorite_material_service().request_refresh();
     update_row_status_indicators();
+    refresh_apply_same_type_button();
 }
 
 void MaterialSelectionDialog::on_tab_selected(int current_index)
@@ -308,10 +321,15 @@ void MaterialSelectionDialog::create_page_presets()
     m_type_filters->set_gap(5_fpx);
     m_type_filters->set_flex_shrink(0);
 
+    // ColorSlicer: "Mine" shows the filaments the user saved.
     for (const std::string& filter_btn_name :
-         std::initializer_list<std::string>{_u8L("All"), "PLA", "PETG", "ASA"})
+         std::initializer_list<std::string>{_u8L("All"), "PLA", "PETG", "ASA", mine_filter_label()})
     {
         LayoutButton* btn = m_type_filters->emplace_back<LayoutButton>(filter_btn_name);
+        if (filter_btn_name == mine_filter_label()) {
+            // TRN ColorSlicer tooltip of the "Mine" filter of the filament profiles.
+            btn->set_tooltip(Biz::_u8L("Filament presets saved by me"));
+        }
         btn->set_checkable(true);
         btn->set_flex_grow(1.f);
         m_type_filter_buttons[filter_btn_name] = btn;
@@ -330,20 +348,28 @@ void MaterialSelectionDialog::create_page_presets()
         {
             const std::string& type_filter =
                 m_current_context.type_filter.empty() ? _u8L("All") : m_current_context.type_filter;
-            if (type_filter != _u8L("All") && has_filament_types(m_project_interactor)) {
+            if (type_filter == mine_filter_label()) {
+                if (data.origin != Domain::Preset::PresetOrigin::User) {
+                    return false;
+                }
+            } else if (type_filter != _u8L("All") && has_filament_types(m_project_interactor)) {
                 const auto& selected_preset =
                     m_project_interactor.preset_interactor().selected_printer_preset();
-                const auto& config = m_project_interactor.preset_interactor()
-                                         .get_material_preset(
+                // ColorSlicer: the list may still show a preset just removed, while it is
+                // refilled.
+                const auto* preset = m_project_interactor.preset_interactor()
+                                         .get_material_preset_unsafe(
                                              selected_preset.hw_config.id,
                                              selected_preset.printer.id,
                                              selected_preset.print.id,
                                              m_material_index,
                                              data.id
                                          )
-                                         .first.get()
-                                         .config_box();
-                if (config.items.opt("filament_type").get<std::string>() != type_filter) {
+                                         .first;
+                if (preset == nullptr
+                    || preset->config_box().items.opt("filament_type").get<std::string>()
+                        != type_filter)
+                {
                     return false;
                 }
             }
@@ -424,6 +450,7 @@ void MaterialSelectionDialog::create_page_presets()
                 m_navigator.set_opened_dialog(m_material_settings_dialog);
             }
         },
+        [this](size_t index) { remove_user_preset_of_row(index); },
         m_material_index,
         m_project_interactor.preset_interactor(),
         m_project_interactor.physical_printer_interactor()
@@ -436,11 +463,34 @@ void MaterialSelectionDialog::create_page_presets()
 
     m_material_searcher->set_source_model(m_material_filter.get());
 
+    // ColorSlicer: puts the selected filament preset on the other extruders of the same type.
+    m_apply_same_type_button =
+        m_page_presets->emplace_back<LayoutButton>(std::string{"-"}, Render::Icon::MultipleExtruders);
+    m_apply_same_type_button->set_flex_shrink(0);
+    m_apply_same_type_button->set_height(30_fpx);
+    // TRN ColorSlicer tooltip of the "Apply to all PLA" button of the filament profiles.
+    m_apply_same_type_button->set_tooltip(Biz::_u8L(
+        "Use this filament preset on every other extruder with the same filament type"
+    ));
+    m_apply_same_type_button->callbacks().action = [this]
+    {
+        if (m_material_index != Domain::INVALID_ID) {
+            apply_material_to_same_type(m_project_interactor, m_material_index);
+        }
+        refresh_apply_same_type_button();
+    };
+    m_apply_same_type_button->set_visible(false);
+
     // Material Settings Dialog setup
     m_material_settings_dialog->attach_to_item(content_item(), Position::Left);
 
     m_material_settings_dialog->dialog_callbacks().tab_selected = [this](size_t current_index)
     {
+        // ColorSlicer: the tabs are re-created when the list of materials changes (a removed
+        // preset), the lists of presets are not refilled yet then.
+        if (m_material_settings_dialog->resetting()) {
+            return;
+        }
         if (m_callbacks.advanced_settings_tab_opened) {
             m_callbacks.advanced_settings_tab_opened(current_index);
         }
@@ -565,6 +615,35 @@ void MaterialSelectionDialog::update_row_status_indicators()
     }
 }
 
+void MaterialSelectionDialog::remove_user_preset_of_row(size_t index)
+{
+    if (m_material_index == Domain::INVALID_ID
+        || index >= m_selection_row_list_view->list_item_count())
+    {
+        return;
+    }
+    const std::string id = m_selection_row_list_view->item_at(index)->state()->id;
+    Biz::Preset::PresetInteractor& preset_interactor = m_project_interactor.preset_interactor();
+    // Only the selected preset is removed, so the row's preset is selected first.
+    if (preset_interactor.selected_printer_preset().materials.at(m_material_index).id != id) {
+        if (!Biz::Preset::PresetSelectionCheck::can_select_material_preset(
+                preset_interactor,
+                m_material_index,
+                id
+            ))
+        {
+            return;
+        }
+        preset_interactor.select_material_preset(m_material_index, id, true, "");
+    }
+    remove_user_preset_with_confirmation(
+        m_navigator,
+        preset_interactor,
+        Domain::Preset::material_kind(preset_interactor.selected_printer_preset().technology()),
+        m_material_index
+    );
+}
+
 MaterialSettingsDialog& MaterialSelectionDialog::material_settings_dialog()
 {
     return *m_material_settings_dialog;
@@ -594,6 +673,26 @@ void MaterialSelectionDialog::on_preset_selection_changed(
         && config_container_id == m_project_interactor.selected_config_container_id())
     {
         update_materials_tab_enabled();
+    }
+    if (type == Biz::Preset::PresetItemType::MaterialPreset
+        && project_id == m_project_interactor.selected_project_id())
+    {
+        refresh_apply_same_type_button();
+    }
+}
+
+void MaterialSelectionDialog::refresh_apply_same_type_button()
+{
+    if (m_apply_same_type_button == nullptr) {
+        return;
+    }
+    const std::string label = m_material_index == Domain::INVALID_ID
+            || m_material_index >= m_material_presets.size() ?
+        std::string{} :
+        apply_material_to_same_type_label(m_project_interactor, m_material_index);
+    m_apply_same_type_button->set_visible(!label.empty());
+    if (!label.empty()) {
+        m_apply_same_type_button->set_label(label);
     }
 }
 

@@ -13,6 +13,7 @@
 #include "Slic3r/App/Yoga/Separator.hpp"
 #include "Slic3r/App/Yoga/StackLayout.hpp"
 #include "Slic3r/App/Material/MaterialSelectionDialog.hpp"
+#include "Slic3r/App/Material/MaterialApplyToSameType.hpp"
 #include "Slic3r/App/AppServices.hpp"
 #include "Slic3r/App/IDialogManager.hpp"
 
@@ -82,6 +83,12 @@ MaterialSettingsDialog::MaterialSettingsDialog(
         );
     };
 
+    // ColorSlicer: puts this filament preset on the other extruders of the same filament type.
+    m_apply_same_type_button = add_footer_button(std::string{"-"}, Render::Icon::MultipleExtruders);
+    m_apply_same_type_button->callbacks().action = [this]
+    { apply_material_to_same_type(m_project_interactor, current_tab_index()); };
+    m_apply_same_type_button->set_visible(false);
+
     m_remove_button = add_footer_button(_u8L("Remove preset"));
     m_remove_button->callbacks().action = [this]
     {
@@ -127,6 +134,7 @@ void MaterialSettingsDialog::on_reset()
         current_index = std::distance(m_tabs.cbegin(), current_tab_it);
     }
 
+    m_resetting = true;
     while (!m_config_tabs.empty()) {
         remove_tab(0);
     }
@@ -150,7 +158,9 @@ void MaterialSettingsDialog::on_reset()
         );
     }
 
-    if (current_index.has_value()) {
+    m_resetting = false;
+
+    if (current_index.has_value() && !m_tabs.empty()) {
         set_current_tab(std::min(current_index.value(), m_tabs.size() - 1));
     }
 }
@@ -207,6 +217,12 @@ void MaterialSettingsDialog::update_ui_state(const Domain::ConfigItem* changed_i
         Domain::Preset::PresetKind::FdmMaterial,
         current_tab_index()
     ));
+    const std::string apply_label =
+        apply_material_to_same_type_label(m_project_interactor, current_tab_index());
+    m_apply_same_type_button->set_visible(!apply_label.empty());
+    if (!apply_label.empty()) {
+        m_apply_same_type_button->set_label(apply_label);
+    }
 
     m_config_tabs.at(current_tab_index())->dirty_categorizer->invalidate();
     if (changed_item) {

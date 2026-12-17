@@ -759,6 +759,38 @@ public:
         );
     }
 
+    /// ColorSlicer: as get_material_preset() of the selected project, nullptr if there is none.
+    [[nodiscard]] ConstPtrBoolPair<Domain::Preset::EvaluatedMaterialPreset::Preset>
+    get_material_preset_unsafe(
+        const std::string& hw_config_id,
+        const std::string& printer_preset_id,
+        const std::string& print_preset_id,
+        size_t slot_index,
+        const std::string& material_preset_id
+    ) const
+    {
+        return get_material_preset_unsafe(
+            m_selected_project_id,
+            hw_config_id,
+            printer_preset_id,
+            print_preset_id,
+            slot_index,
+            material_preset_id
+        );
+    }
+
+    /**
+     * @brief ColorSlicer: filament_type of the material preset selected in @p slot_index,
+     * empty if there is none.
+     */
+    [[nodiscard]] std::string selected_material_type(size_t slot_index) const;
+    /**
+     * @brief ColorSlicer: the other material slots which can use the material preset selected
+     * in @p source_slot: their selected preset has the same filament_type (PLA only with PLA)
+     * and their list of presets offers it. Slots already using it are left out.
+     */
+    [[nodiscard]] std::vector<size_t> same_type_material_slots(size_t source_slot) const;
+
     [[nodiscard]] HwPrinterConfigProjectView get_printer_configs_view(Domain::SelectionId project_id) const;
 
     [[nodiscard]] PrinterPresetProjectView

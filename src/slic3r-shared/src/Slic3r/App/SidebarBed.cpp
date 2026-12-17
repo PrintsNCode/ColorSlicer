@@ -157,6 +157,34 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
         }
     };
 
+    // ColorSlicer: header that folds the filaments (colors) of the extruders, so the rest of
+    // the sidebar (favorite settings) stays in view.
+    m_filaments_toggle_btn = emplace_back<LayoutButton>(
+        // TRN ColorSlicer: header of the list of filaments (colors) of the extruders, it folds
+        // the list.
+        Biz::_u8L("Filaments"),
+        Render::Icon::ChevronRight
+    );
+    m_filaments_toggle_btn->set_object_name("FilamentsToggleButton");
+    m_filaments_toggle_btn->set_flex_shrink(0);
+    m_filaments_toggle_btn->set_content_padding(4_fpx);
+    m_filaments_toggle_btn->set_content_gap(6_fpx);
+    m_filaments_toggle_btn->set_content_justify_content(YGJustifyFlexStart);
+    m_filaments_toggle_btn->set_background_color(Platform::Color::ButtonTransparent);
+    m_filaments_toggle_btn->set_checkable(true);
+    m_filaments_toggle_btn->set_checked(true);
+    m_filaments_toggle_btn->callbacks().action = [this]()
+    {
+        const bool expanded = m_filaments_toggle_btn->checked();
+        if (!expanded
+            && (m_material_selection_dialog->opened()
+                || m_material_selection_dialog->material_settings_dialog().opened()))
+        {
+            m_navigator.set_opened_dialog(nullptr);
+        }
+        m_extruder_list_form->set_visible(expanded);
+    };
+
     m_extruder_list_form = emplace_back<ExtruderListForm>(m_project_interactor, m_navigator);
     m_extruder_list_form->callbacks().color_mix_requested = [this]
     { m_navigator.set_opened_dialog(m_color_mix_dialog->opened() ? nullptr : m_color_mix_dialog); };

@@ -374,6 +374,8 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/App/Material/MaterialSelectionDialog.hpp
         include/Slic3r/App/Material/MaterialSelectionRow.hpp
         src/Slic3r/App/Material/MaterialSelectionRow.cpp
+        include/Slic3r/App/Material/MaterialApplyToSameType.hpp
+        src/Slic3r/App/Material/MaterialApplyToSameType.cpp
         include/Slic3r/App/Material/MaterialSpoolSelectionRow.hpp
         src/Slic3r/App/Material/MaterialSpoolSelectionRow.cpp
 

@@ -5452,6 +5452,52 @@ PresetInteractor::get_material_preset_unsafe(
     return {material, true};
 }
 
+std::string PresetInteractor::selected_material_type(size_t slot_index) const
+{
+    const auto& selected = selected_printer_preset();
+    if (slot_index >= selected.materials.size()) {
+        return {};
+    }
+    const auto [material, runtime] = get_material_preset_unsafe(
+        selected.hw_config.id,
+        selected.printer.id,
+        selected.print.id,
+        slot_index,
+        selected.materials[slot_index].id
+    );
+    if (material == nullptr) {
+        return {};
+    }
+    const auto* type = material->config_box().items.find("filament_type");
+    return type != nullptr ? type->get<std::string>() : std::string{};
+}
+
+std::vector<size_t> PresetInteractor::same_type_material_slots(size_t source_slot) const
+{
+    std::vector<size_t> slots;
+    const auto& selected = selected_printer_preset();
+    const std::string type = selected_material_type(source_slot);
+    if (type.empty()) {
+        return slots;
+    }
+    const std::string& id = selected.materials[source_slot].id;
+    for (size_t slot = 0; slot < selected.materials.size(); ++slot) {
+        if (slot == source_slot || selected.materials[slot].id == id
+            || slot >= m_material_presets.size() || selected_material_type(slot) != type)
+        {
+            continue;
+        }
+        const auto& items = m_material_presets.at(slot).items();
+        for (size_t index = 0; index < items.size(); ++index) {
+            if (items.at(index).id == id) {
+                slots.emplace_back(slot);
+                break;
+            }
+        }
+    }
+    return slots;
+}
+
 PresetInteractor::ConstRefBoolPair<Domain::Preset::EvaluatedMaterialPreset::Preset>
 PresetInteractor::get_material_preset(
     Domain::SelectionId project_id,

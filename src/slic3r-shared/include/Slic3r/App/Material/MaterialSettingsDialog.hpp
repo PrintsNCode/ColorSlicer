@@ -52,6 +52,8 @@ public:
     void clear_navigation() override;
 
     void on_reset() override;
+    /// ColorSlicer: true while on_reset() re-creates the tabs.
+    bool resetting() const { return m_resetting; }
 
     void on_preset_selection_changed(
         Domain::SelectionId project_id,
@@ -130,6 +132,8 @@ private:
     Yoga::LayoutButton* m_revert_button{nullptr};
     Yoga::LayoutButton* m_save_button{nullptr};
     Yoga::LayoutButton* m_remove_button{nullptr};
+    Yoga::LayoutButton* m_apply_same_type_button{nullptr};
+    bool m_resetting{false};
 };
 
 } // namespace Slic3r::App

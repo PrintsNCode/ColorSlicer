@@ -101,6 +101,8 @@ private:
     void update_material_filter();
     void update_materials_tab_enabled();
     void update_row_status_indicators();
+    void remove_user_preset_of_row(size_t index);
+    void refresh_apply_same_type_button();
 
 private:
     using SelectionRowListViewFactory = Yoga::ViewFactory<
@@ -110,6 +112,7 @@ private:
         MaterialSelectionRow::FnIndexClicked,
         MaterialSelectionRow::FnChecked,
         MaterialSelectionRow::FnClicked,
+        MaterialSelectionRow::FnIndexClicked,
         size_t&,
         Biz::Preset::PresetInteractor&,
         Biz::PhysicalPrinter::PhysicalPrinterInteractor&>;
@@ -173,6 +176,7 @@ private:
     SelectionRowListView* m_selection_row_list_view      = nullptr;
     Biz::Preset::PresetItemObservableList* m_preset_list = nullptr;
     MaterialSettingsDialog* m_material_settings_dialog   = nullptr;
+    Yoga::LayoutButton* m_apply_same_type_button         = nullptr;
 
     // ----------- Page materials ----------
     Yoga::Item* m_page_materials                               = nullptr;

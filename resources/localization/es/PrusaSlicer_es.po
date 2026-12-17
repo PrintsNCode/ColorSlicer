@@ -39726,3 +39726,31 @@ msgid ""
 msgstr ""
 "Se mantendrán los cambios seleccionados de este paso y de todos los "
 "siguientes."
+
+msgid "Remove this preset"
+msgstr "Eliminar este ajuste"
+
+msgid "Mine"
+msgstr "Míos"
+
+msgid "Filament presets saved by me"
+msgstr "Ajustes de filamento creados por mí"
+
+msgid "Apply to all {}"
+msgstr "Aplicar a todos los {}"
+
+msgid ""
+"This filament has unsaved changes. Save them as a preset first, then apply "
+"it to all {} extruders."
+msgstr ""
+"Este filamento tiene cambios sin guardar. Guárdalos primero como ajuste y "
+"luego aplícalo a todos los extrusores de {}."
+
+msgid "\"{}\" is now used by extruders {}."
+msgstr "«{}» se usa ahora en los extrusores {}."
+
+msgid ""
+"Use this filament preset on every other extruder with the same filament type"
+msgstr ""
+"Usar este ajuste de filamento en los demás extrusores con el mismo tipo de "
+"filamento"

@@ -109,6 +109,8 @@ private:
     PresetComboBox* m_preset_combo_box{nullptr};
 
     ExtruderListForm* m_extruder_list_form{nullptr};
+    /// ColorSlicer: folds m_extruder_list_form.
+    Yoga::LayoutButton* m_filaments_toggle_btn{nullptr};
     Yoga::LayoutButton* m_purging_volumes_button{nullptr};
 
     PrinterSettingsDialog* m_printer_settings_dialog{nullptr};

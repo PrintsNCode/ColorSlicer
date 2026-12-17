@@ -28,6 +28,7 @@ public:
         FnIndexClicked on_favorite_clicked,
         FnChecked is_favorite_checked,
         FnClicked on_cog_clicked,
+        FnIndexClicked on_remove_clicked,
         size_t& material_index,
         Biz::Preset::PresetInteractor& preset_interactor,
         Biz::PhysicalPrinter::PhysicalPrinterInteractor& physical_printer_interactor
@@ -48,10 +49,13 @@ private:
     FnIndexClicked m_on_favorite_clicked;
     FnChecked m_is_favorite_checked;
     FnClicked m_on_cog_clicked;
+    FnIndexClicked m_on_remove_clicked;
     Biz::Preset::PresetInteractor& m_preset_interactor;
     Biz::PhysicalPrinter::PhysicalPrinterInteractor& m_physical_printer_interactor;
     LayoutButton* m_favorite_btn{nullptr};
     LayoutButton* m_cog_btn{nullptr};
+    /// ColorSlicer: removes a user preset (a filament saved by the user).
+    LayoutButton* m_remove_btn{nullptr};
     StatusIndicator* m_status{nullptr};
 };
 
