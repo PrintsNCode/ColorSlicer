@@ -141,23 +141,27 @@ To translate another option, add one line to `translate()` in `ForeignPrint.cpp`
 
 ## Prusa Connect printers: colors of the loaded filaments
 
-With a printer from Prusa Connect selected (tested on *CORE One INDX*, 8 tools):
+With a printer from Prusa Connect (tested on *CORE One INDX*, 8 tools), colors are synced **only when you ask**:
+the **sync button** (two arrows) next to the cog of the printer preset, or **Configuration → Sync colors from
+printer**. Opening a 3MF, picking a printer or changing a filament never changes the colors of the project.
 
-- **Head colors come from the printer.** The color of the filament in each head is copied to the project
-  extruders when the printer is selected and every time a filament changes (Connect `/mpi/changed`). Any
-  material is read (PLA, PETG-CF, PVA...): `material.primary_color.color_rgba` and, if missing, any color
-  field of the head's material package. Heads with no reported color keep theirs.
-  **Configuration → Sync colors from printer** forces a sync.
-- **The model follows the loaded filaments.** Loaded filaments keep their head. Each model color goes to the
-  most similar loaded filament (CIE Lab, delta E ≤ 35), unmatched colors go to free heads and a notification lists
-  the filaments to load. Object and part extruders and multi-material painting are remapped, so painting is never lost.
-  Each printer group is handled on its own; objects spread over several groups are left alone. Heads that get a
-  color are enabled if they were disabled.
-- **Only asks when colors do not fit:** if the model has more colors than free heads, a dialog asks whether to
-  print them with the closest loaded filament (*Yes*) or keep the project colors (*No*).
+When you sync:
 
-Code: `PhysicalPrinterInteractor` (sync and dialog), `ProjectInteractor::fit_model_to_extruder_colors`,
-`ColorImport::plan_slots` / `assign_to_targets`, `PrinterPresetSelector::connect_material_colors`.
+- **The printer is found.** The selected Connect printer, otherwise the first online Connect printer of the same
+  model is selected.
+- **Loaded filaments go to their heads.** Any material is read (PLA, PETG-CF, PVA...):
+  `material.primary_color.color_rgba` and, if missing, any color field of the head's material package. Heads with
+  no reported color keep theirs. If the printer reports no color at all, nothing changes.
+- **Model colors go to the most similar loaded filament** (CIE Lab, delta E ≤ 35, every filament takes one color).
+- **You choose for every other color.** A dialog says which color is not loaded and lists the extruders with
+  their filament (*loaded*), the ones waiting for a color (*to load*) and the empty ones; the closest loaded
+  filament is preselected. Cancel leaves everything as it was.
+- Object and part extruders and multi-material painting are remapped, so painting is never lost; extruders that
+  get a color are enabled. Each printer group is handled on its own; objects spread over several groups are left alone.
+
+Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor::fit_model_to_extruder_colors` /
+`apply_extruder_mapping`, `ColorImport::plan_slots`, `PrinterPresetSelector::connect_material_colors`,
+`IMessageDialogProvider::show_choice_dialog`.
 
 ### Other interface changes
 - **Discard all** in the unsaved-changes dialog.

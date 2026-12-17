@@ -307,6 +307,29 @@ void DialogManager::show_yesnocancel_dialog(
     }
 }
 
+void DialogManager::show_choice_dialog(
+    const std::string& title,
+    const std::string& text,
+    const std::vector<std::string>& choices,
+    int selection,
+    const std::function<void(std::optional<int>)>& callback
+)
+{
+    wxArrayString items;
+    for (const std::string& choice : choices) {
+        items.Add(from_u8(choice));
+    }
+    wxSingleChoiceDialog dialog(wxTheApp->GetTopWindow(), from_u8(text), from_u8(title), items);
+    if (selection >= 0 && selection < static_cast<int>(choices.size())) {
+        dialog.SetSelection(selection);
+    }
+    dialog.CenterOnParent();
+    const bool picked = dialog.ShowModal() == wxID_OK;
+    if (callback) {
+        callback(picked ? std::optional<int>(dialog.GetSelection()) : std::nullopt);
+    }
+}
+
 void DialogManager::show_rich_yesno_dialog(const std::string& title, const std::string& text, const std::string& check_text, const YesNoCallback& callback, const CheckBoxCheckedCallback& cbc_callback)
 {
     RichMessageDialog dlg(wxTheApp->GetTopWindow(), from_u8(text), from_u8(title), wxICON_QUESTION | wxYES_NO);

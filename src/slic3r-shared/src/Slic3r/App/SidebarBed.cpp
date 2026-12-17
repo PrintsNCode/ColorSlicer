@@ -109,6 +109,20 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
             m_navigator.set_opened_dialog(m_advanced_dialog);
         }
     };
+    // ColorSlicer: same size as the cog. Puts the filaments of the Prusa Connect printer on the
+    // extruders, asking for every color of the model that is not loaded.
+    LayoutButton* button_sync_colors = preset_row->emplace_back<LayoutButton>(
+        std::string{},
+        Render::Icon::Reload,
+        // TRN ColorSlicer tooltip of the button next to the printer preset settings.
+        Biz::_u8L("Sync colors from printer")
+    );
+    button_sync_colors->set_object_name("SyncPrinterColorsButton");
+    button_sync_colors->set_background_color(Platform::Color::ButtonTransparent);
+    button_sync_colors->set_content_padding(5_fpx);
+    button_sync_colors->callbacks().action = [this]
+    { m_project_interactor.physical_printer_interactor().sync_colors_with_printer(); };
+
     m_advanced_dialog->callbacks().opened = [button_advanced_setting]
     { button_advanced_setting->set_checked(true); };
     m_advanced_dialog->callbacks().closed = [button_advanced_setting]

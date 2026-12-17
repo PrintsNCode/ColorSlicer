@@ -109,16 +109,14 @@ public:
     bool is_connect_printer_selected() const;
 
     /**
-     * @brief ColorSlicer: copies the filament colors reported by the selected Connect printer
-     * to the extruder colors of the current config container, slot by slot. Slots without a
-     * reported color keep their color.
-     * @return Number of slots that got a color from the printer.
+     * @brief ColorSlicer: "Sync colors from printer". Selects the Connect printer of this model
+     * (the selected one, otherwise the first online one), puts the filaments it reports on the
+     * extruders and moves the model colors to the matching filaments. For every color without a
+     * matching filament the user picks the extruder that prints it. Nothing changes on cancel or
+     * when the printer reports no color. Never runs by itself: opened files keep their colors.
+     * @return True when the colors changed.
      */
-    size_t sync_colors_from_selected_printer();
-
-    /// ColorSlicer: filament colors ("#RRGGBB", empty when unknown) of the selected Connect printer,
-    /// empty when no Connect printer is selected.
-    std::vector<std::string> selected_printer_colors() const;
+    bool sync_colors_with_printer();
 
     /**
      * @note Also selects this printer. Of a Connect printer only the sheet is stored, its
@@ -214,13 +212,8 @@ private:
     connect_material_types(const PhysicalPrinterConfig& printer) const;
     /// ColorSlicer: filament colors of the Connect printer ("#RRGGBB", empty when unknown).
     std::vector<std::string> connect_material_colors(const PhysicalPrinterConfig& printer) const;
-    /// ColorSlicer: applies the colors of @p printer unless they equal the last applied ones
-    /// (or always with @p force), so colors edited by hand survive the periodic list updates.
-    size_t apply_connect_colors(
-        const PhysicalPrinterConfig& printer,
-        bool force,
-        const std::vector<std::string>& colors_before = {}
-    );
+    /// ColorSlicer: uuid of the Connect printer to sync colors with, see sync_colors_with_printer().
+    std::optional<std::string> find_connect_printer_for_colors();
     /// ColorSlicer: writes what Connect reports for every tool to the log.
     void log_connect_tools(const PhysicalPrinterConfig& printer) const;
     /// ColorSlicer: extruder colors of the current config container.
@@ -293,8 +286,6 @@ private:
     std::string m_selected_uuid;
     ProjectInteractor& m_project_interactor;
     /// ColorSlicer: printer and colors last copied to the extruder colors.
-    std::string m_synced_colors_uuid;
-    std::vector<std::string> m_synced_colors;
     bool m_explicit_selection{false};
     std::string m_last_used_uuid;
 

@@ -142,6 +142,34 @@ void MainThreadDialogProvider::show_rich_yesno_dialog(
     }
 }
 
+void MainThreadDialogProvider::show_choice_dialog(
+    const std::string& title,
+    const std::string& text,
+    const std::vector<std::string>& choices,
+    int selection,
+    const std::function<void(std::optional<int>)>& callback
+)
+{
+    // -1: cancelled
+    const std::optional<int> answer{call_and_wait<int>(
+        [title, text, choices, selection](IMessageDialogProvider& provider)
+        {
+            int result = -1;
+            provider.show_choice_dialog(
+                title,
+                text,
+                choices,
+                selection,
+                [&result](std::optional<int> picked) { result = picked.value_or(-1); }
+            );
+            return result;
+        }
+    )};
+    if (callback) {
+        callback(answer.has_value() && *answer >= 0 ? std::optional<int>(*answer) : std::nullopt);
+    }
+}
+
 void MainThreadDialogProvider::show_yesnocancel_dialog(
     const std::string& title,
     const std::string& text,

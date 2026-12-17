@@ -51,6 +51,13 @@ public:
         const Button& no,
         const Button& cancel
     ) override;
+    void show_choice_dialog(
+        const std::string& title,
+        const std::string& text,
+        const std::vector<std::string>& choices,
+        int selection,
+        const std::function<void(std::optional<int>)>& callback
+    ) override;
     void show_info_dialog(const std::string& text, const std::string& title, bool is_marked)
         override;
     void show_warning_dialog(const std::string& text, const std::string& title) override;

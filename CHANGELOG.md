@@ -3,6 +3,11 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
+## v3.0.0-beta1-colorslicer.2 (2026-12-17)
+Sync button next to the printer preset cog; colors sync only on demand (opening a 3MF keeps its colors); a dialog
+asks which extruder prints every color that is not loaded in the printer.
+[Notes](doc/releases/v3.0.0-beta1-colorslicer.2.md)
+
 ## v3.0.0-beta1-colorslicer.1 (2026-12-16)
 Update to PrusaSlicer 3.0.0-beta1 keeping every ColorSlicer feature. Plates of BambuStudio / OrcaSlicer /
 Anycubic Slicer Next files become beds with their objects. The print preset trash button uses

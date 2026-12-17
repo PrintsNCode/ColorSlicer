@@ -1911,17 +1911,7 @@ void MenuCommandRegistrar::register_main_menu_config_commands()
             CommandName::SyncPrinterColors,
             [this]()
             {
-                auto& printers = m_project_interactor.physical_printer_interactor();
-                if (printers.sync_colors_from_selected_printer() == 0) {
-                    printers.printer_preset_selector().warn(
-                        // TRN Warning (ColorSlicer) when the Connect printer sent no filament colors.
-                        Biz::_u8L("The printer did not report any filament color.")
-                    );
-                }
-            },
-            UIItemCommandExtraOpts{
-                .enabled = [this]()
-                { return m_project_interactor.physical_printer_interactor().is_connect_printer_selected(); }
+                m_project_interactor.physical_printer_interactor().sync_colors_with_printer();
             }
         )
     );

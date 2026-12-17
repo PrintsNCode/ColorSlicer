@@ -14,6 +14,7 @@
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/IMessageDialogProvider.hpp"
+#include "Slic3r/Biz/Format/3mf/ColorImport.hpp"
 #include <fmt/format.h>
 #include "Slic3r/Domain/Preset/HwConfig.hpp"
 #include "Slic3r/Domain/Workbench.hpp"
@@ -199,9 +200,15 @@ bool PhysicalPrinterInteractor::apply_selection(
         };
     }
 
-    // ColorSlicer: a printer picked by the user brings the colors of its loaded filaments.
-    if (apply_hw_config) {
-        apply_connect_colors(physical_printer, true, colors_before);
+    // ColorSlicer: picking a printer keeps the colors of the project; the filaments of the printer
+    // replace them only with "Sync colors from printer". New presets may have reset them.
+    if (apply_hw_config && !colors_before.empty()) {
+        const std::vector<std::string> colors_now = current_extruder_colors();
+        if (colors_now.size() == colors_before.size() && colors_now != colors_before) {
+            m_project_interactor.project_settings_interactor().set_colors_from_connect(
+                m_current_project_id, m_current_container_id, colors_before
+            );
+        }
     }
 
     this->invoke_listeners<IPhysicalPrinterChangedListener>(
@@ -290,116 +297,236 @@ std::vector<std::string> PhysicalPrinterInteractor::current_extruder_colors()
     return item ? item->get<std::vector<std::string>>() : std::vector<std::string>{};
 }
 
-size_t PhysicalPrinterInteractor::apply_connect_colors(
-    const PhysicalPrinterConfig& printer,
-    bool force,
-    const std::vector<std::string>& colors_before
-)
+namespace {
+
+/// ColorSlicer: a name for @p hex the user can recognize, "Red #C12E1F".
+std::string color_label(const std::string& hex)
 {
-    const std::vector<std::string> colors = connect_material_colors(printer);
+    namespace CI = Format::ColorImport;
+    const std::optional<CI::Rgba> color = CI::parse_color(hex);
+    if (!color.has_value()) {
+        return hex;
+    }
+    struct Named
+    {
+        CI::Rgba color;
+        std::string name;
+    };
+    const std::vector<Named> names{
+        // TRN ColorSlicer: color names shown next to a filament color.
+        {{255, 255, 255, 255}, _u8L("White")},
+        {{0, 0, 0, 255}, _u8L("Black")},
+        {{128, 128, 128, 255}, _u8L("Gray")},
+        {{192, 192, 192, 255}, _u8L("Silver")},
+        {{220, 20, 30, 255}, _u8L("Red")},
+        {{128, 0, 20, 255}, _u8L("Dark red")},
+        {{184, 115, 51, 255}, _u8L("Copper")},
+        {{255, 140, 0, 255}, _u8L("Orange")},
+        {{255, 215, 0, 255}, _u8L("Yellow")},
+        {{212, 175, 55, 255}, _u8L("Gold")},
+        {{40, 170, 60, 255}, _u8L("Green")},
+        {{20, 90, 40, 255}, _u8L("Dark green")},
+        {{107, 142, 35, 255}, _u8L("Olive green")},
+        {{0, 90, 220, 255}, _u8L("Blue")},
+        {{0, 30, 100, 255}, _u8L("Navy blue")},
+        {{110, 190, 240, 255}, _u8L("Light blue")},
+        {{0, 180, 180, 255}, _u8L("Turquoise")},
+        {{130, 50, 170, 255}, _u8L("Purple")},
+        {{255, 130, 190, 255}, _u8L("Pink")},
+        {{230, 0, 120, 255}, _u8L("Magenta")},
+        {{110, 65, 30, 255}, _u8L("Brown")},
+        {{210, 160, 110, 255}, _u8L("Light brown")},
+        {{230, 215, 180, 255}, _u8L("Beige")},
+    };
+    std::vector<CI::Rgba> candidates;
+    for (const Named& named : names) {
+        candidates.push_back(named.color);
+    }
+    return names[CI::nearest_index(*color, candidates)].name + " " + CI::to_hex(*color);
+}
+
+} // namespace
+
+std::optional<std::string> PhysicalPrinterInteractor::find_connect_printer_for_colors()
+{
+    if (const PhysicalPrinterConfig* printer = selected_physical_printer_data();
+        printer != nullptr && is_connect_printer(*printer)) {
+        return printer->uuid;
+    }
+    const Domain::ConfigContainer* config_container = current_config_container();
+    if (config_container == nullptr) {
+        return std::nullopt;
+    }
+    const Domain::Preset::HwPrinterConfig& hw_config = config_container->selected_preset().hw_config;
+    std::optional<size_t> found;
+    for (size_t i = 0; i < m_observable_list.size(); ++i) {
+        if (!is_connect_printer_index(i) || !can_be_selected_at(i) || !is_printer_compatible(i, hw_config)) {
+            continue;
+        }
+        const auto* upload = std::get_if<ConnectUpload>(&m_observable_list.at(i).payload);
+        const bool online  = upload != nullptr
+            && upload->state != ConnectPrinter::ConnectPrinterState::Offline
+            && upload->state != ConnectPrinter::ConnectPrinterState::Unknown;
+        if (!found.has_value() || online) {
+            found = i;
+        }
+        if (online) {
+            break;
+        }
+    }
+    if (!found.has_value()) {
+        return std::nullopt;
+    }
+    return m_observable_list.at(*found).uuid;
+}
+
+bool PhysicalPrinterInteractor::sync_colors_with_printer()
+{
+    const std::optional<std::string> uuid = find_connect_printer_for_colors();
+    if (!uuid.has_value()) {
+        m_printer_preset_selector.warn(
+            // TRN ColorSlicer warning of the "Sync colors from printer" button.
+            _u8L("No Prusa Connect printer of this model is available. Log in to Prusa Connect and check that the printer is online.")
+        );
+        return false;
+    }
+    if (*uuid != m_selected_uuid && !select_uuid(*uuid)) {
+        return false;
+    }
+    const PhysicalPrinterConfig* printer = selected_physical_printer_data();
+    if (printer == nullptr) {
+        return false;
+    }
+    log_connect_tools(*printer);
+
+    const std::vector<std::string> loaded = connect_material_colors(*printer);
     const size_t reported = static_cast<size_t>(
-        std::ranges::count_if(colors, [](const std::string& c) { return !c.empty(); })
+        std::ranges::count_if(loaded, [](const std::string& c) { return !c.empty(); })
     );
+    if (reported == 0) {
+        m_printer_preset_selector.warn(
+            // TRN ColorSlicer warning when the Connect printer sent no filament colors.
+            _u8L("The printer did not report any filament color. The colors of the project are kept.")
+        );
+        return false;
+    }
+
     const Domain::SelectionId project_id   = m_current_project_id;
     const Domain::SelectionId container_id = m_current_container_id;
-    if (current_config_container() == nullptr) {
-        return 0;
+    ProjectInteractor::ColorFit fit =
+        m_project_interactor.fit_model_to_extruder_colors(project_id, container_id, loaded, {}, false);
+    const size_t slots = fit.colors.size();
+    if (slots == 0 || fit.new_extruder_of.size() != slots) {
+        return false;
     }
-    if (reported == 0) {
-        // No filament colors: the new presets must not change the colors of the project.
-        if (!colors_before.empty() && current_extruder_colors() != colors_before) {
-            m_project_interactor.project_settings_interactor().set_colors_from_connect(
-                project_id, container_id, colors_before
-            );
-        }
-        return 0;
-    }
-    if (!force && printer.uuid == m_synced_colors_uuid && colors == m_synced_colors) {
-        return reported;
-    }
-    m_synced_colors_uuid = printer.uuid;
-    m_synced_colors      = colors;
-    SPDLOG_INFO("Connect color sync: {} of {} slots colored from '{}'", reported, colors.size(), printer.name);
-    log_connect_tools(printer);
 
-    // Loaded filaments stay where they are, the model moves to them, its other colors go to the
-    // extruders without a known filament.
-    auto apply = [this, project_id, container_id, colors, colors_before]()
-    {
-        const ProjectInteractor::ColorFit fit = m_project_interactor.fit_model_to_extruder_colors(
-            project_id, container_id, colors, colors_before, true
-        );
-        if (fit.colors.empty())
-            return;
-        m_project_interactor.project_settings_interactor().set_colors_from_connect(
-            project_id, container_id, fit.colors
-        );
-        std::string text;
-        if (!fit.moves.empty())
-            // TRN ColorSlicer notification. {} is a list like "1→6, 7→1".
-            text = fmt::format(fmt::runtime(_u8L("Colors arranged to the loaded filaments: {}.")), fit.moves);
-        if (!fit.to_load.empty()) {
-            std::string list;
-            for (const std::string& item : fit.to_load)
-                list += (list.empty() ? "" : ", ") + item;
-            // TRN ColorSlicer notification. {} is a list like "5 #FFFFFF, 7 #FEC600" (extruder and color).
-            text += (text.empty() ? "" : "\n") + fmt::format(fmt::runtime(_u8L("Load these filaments: {}.")), list);
-        }
-        if (!text.empty())
-            m_printer_preset_selector.warn(text);
-    };
-
-    const ProjectInteractor::ColorFit preview = m_project_interactor.fit_model_to_extruder_colors(
-        project_id, container_id, colors, colors_before, false
-    );
+    // Every extruder with a filament gets its color; the others keep theirs until a color is sent there.
+    std::vector<std::string> colors(slots);
+    for (size_t j = 0; j < slots; ++j) {
+        colors[j] = j < loaded.size() && !loaded[j].empty() ? loaded[j] :
+            (j < fit.old_colors.size() ? fit.old_colors[j] : fit.colors[j]);
+    }
+    std::vector<unsigned> new_extruder_of = fit.new_extruder_of;
+    std::vector<bool> to_load(slots, false);
+    // Colors without a filament: the user decides which extruder prints them.
     IMessageDialogProvider* dialogs = m_project_interactor.dialog_provider();
-    if (preview.missing.empty() || dialogs == nullptr) {
-        apply();
-        return reported;
-    }
-
-    // Only when the colors do not fit in the extruders: nothing changes without asking.
-    std::string text = _u8L("The model has more colors than the printer has free extruders:") + "\n\n";
-    for (const std::string& line : preview.missing)
-        text += "• " + line + "\n";
-    text += "\n" + _u8L(
-        "Yes: use the filaments of the printer, those colors print with the closest one.\n"
-        "No: keep the colors of the project."
-    );
-    dialogs->show_yesno_dialog(
-        // TRN ColorSlicer dialog title.
-        _u8L("Use the printer colors?"),
-        text,
-        [this, apply, project_id, container_id, colors_before](bool yes)
-        {
-            if (yes) {
-                apply();
-            } else if (!colors_before.empty()) {
-                m_project_interactor.project_settings_interactor().set_colors_from_connect(
-                    project_id, container_id, colors_before
-                );
+    namespace CI = Format::ColorImport;
+    for (const size_t i : fit.unmatched) {
+        const std::string& wanted = fit.old_colors[i];
+        std::vector<CI::Rgba> loaded_rgba;
+        std::vector<size_t> loaded_index;
+        for (size_t j = 0; j < slots; ++j) {
+            if (j < loaded.size() && !loaded[j].empty()) {
+                if (const std::optional<CI::Rgba> c = CI::parse_color(loaded[j])) {
+                    loaded_rgba.push_back(*c);
+                    loaded_index.push_back(j);
+                }
             }
         }
-    );
-    return reported;
-}
+        int selection = static_cast<int>(new_extruder_of[i]) - 1;
+        if (const std::optional<CI::Rgba> c = CI::parse_color(wanted); c && !loaded_rgba.empty()) {
+            selection = static_cast<int>(loaded_index[CI::nearest_index(*c, loaded_rgba)]);
+        }
 
-std::vector<std::string> PhysicalPrinterInteractor::selected_printer_colors() const
-{
-    const PhysicalPrinterConfig* printer = selected_physical_printer_data();
-    if (printer == nullptr || !is_connect_printer(*printer)) {
-        return {};
-    }
-    return connect_material_colors(*printer);
-}
+        std::vector<std::string> choices;
+        for (size_t j = 0; j < slots; ++j) {
+            if (j < loaded.size() && !loaded[j].empty()) {
+                // TRN ColorSlicer choice. 1st {} extruder number, 2nd {} color like "Red #FF0000".
+                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: {} (loaded)")), j + 1, color_label(loaded[j])));
+            } else if (to_load[j]) {
+                // TRN ColorSlicer choice. 1st {} extruder number, 2nd {} color like "Red #FF0000".
+                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: {} (to load)")), j + 1, color_label(colors[j])));
+            } else {
+                // TRN ColorSlicer choice. {} is the extruder number.
+                choices.push_back(fmt::format(fmt::runtime(_u8L("Extruder {}: empty, load this color there")), j + 1));
+            }
+        }
 
-size_t PhysicalPrinterInteractor::sync_colors_from_selected_printer()
-{
-    const PhysicalPrinterConfig* printer = selected_physical_printer_data();
-    if (printer == nullptr || !is_connect_printer(*printer)) {
-        return 0;
+        std::optional<int> picked;
+        bool answered = false;
+        if (dialogs != nullptr) {
+            dialogs->show_choice_dialog(
+                // TRN ColorSlicer dialog title.
+                _u8L("Color not loaded"),
+                // TRN ColorSlicer dialog. 1st {} color like "Copper #B87333", 2nd {} extruder number.
+                fmt::format(
+                    fmt::runtime(_u8L("{} (extruder {} of the project) is not loaded in the printer.\nWhich extruder should print it?")),
+                    color_label(wanted),
+                    i + 1
+                ),
+                choices,
+                selection,
+                [&picked, &answered](std::optional<int> answer)
+                {
+                    picked   = answer;
+                    answered = true;
+                }
+            );
+        } else {
+            picked   = selection;
+            answered = true;
+        }
+        if (!answered || !picked.has_value() || *picked < 0 || static_cast<size_t>(*picked) >= slots) {
+            // Cancelled: nothing changes.
+            return false;
+        }
+        const size_t j     = static_cast<size_t>(*picked);
+        new_extruder_of[i] = static_cast<unsigned>(j + 1);
+        if (j >= loaded.size() || loaded[j].empty()) {
+            colors[j]  = wanted;
+            to_load[j] = true;
+        }
     }
-    return apply_connect_colors(*printer, true);
+
+    // An unused extruder without filament that is the target of nothing keeps its color; an extruder
+    // that received a moved color shows it.
+    m_project_interactor.apply_extruder_mapping(project_id, container_id, new_extruder_of);
+    m_project_interactor.project_settings_interactor().set_colors_from_connect(project_id, container_id, colors);
+
+    std::string moves;
+    for (size_t i = 0; i < slots; ++i) {
+        if (fit.used[i] && new_extruder_of[i] != i + 1) {
+            moves += (moves.empty() ? "" : ", ") + fmt::format("{}→{}", i + 1, new_extruder_of[i]);
+        }
+    }
+    std::string text = moves.empty() ?
+        // TRN ColorSlicer notification after "Sync colors from printer".
+        _u8L("Colors synced with the printer.") :
+        // TRN ColorSlicer notification. {} is a list like "1→6, 7→1".
+        fmt::format(fmt::runtime(_u8L("Colors synced with the printer: {}.")), moves);
+    std::string load_list;
+    for (size_t j = 0; j < slots; ++j) {
+        if (to_load[j]) {
+            load_list += (load_list.empty() ? "" : ", ") + fmt::format("{} {}", j + 1, color_label(colors[j]));
+        }
+    }
+    if (!load_list.empty()) {
+        // TRN ColorSlicer notification. {} is a list like "5 White #FFFFFF" (extruder and color).
+        text += "\n" + fmt::format(fmt::runtime(_u8L("Load these filaments: {}.")), load_list);
+    }
+    m_printer_preset_selector.warn(text);
+    SPDLOG_INFO("Connect color sync: {}", text);
+    return true;
 }
 
 void PhysicalPrinterInteractor::clear_selection()
@@ -815,10 +942,6 @@ void PhysicalPrinterInteractor::on_updated(const IndexRange& index_range)
     for (size_t i = index_range.from; i <= index_range.to; ++i) {
         PhysicalPrinterConfig config =
             create_connect_printer_config(m_connect_printer_service.at(i));
-        // ColorSlicer: a filament changed in the selected printer updates its slot color.
-        if (config.uuid == m_selected_uuid) {
-            apply_connect_colors(config, false);
-        }
         const PhysicalPrinterConfig& current = m_observable_list.at(CONNECT_PRINTERS_OFFSET + i);
         const ConnectUpload& upload          = std::get<ConnectUpload>(config.payload);
         const ConnectUpload& current_upload  = std::get<ConnectUpload>(current.payload);

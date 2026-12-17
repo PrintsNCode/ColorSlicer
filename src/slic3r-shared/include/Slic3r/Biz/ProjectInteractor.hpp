@@ -549,6 +549,14 @@ public:
         std::vector<std::string> to_load;
         /// One line per used color that found no room and joins another one.
         std::vector<std::string> missing;
+        /// Colors the model was made for, one per extruder ("#RRGGBB").
+        std::vector<std::string> old_colors;
+        /// Which extruders the model of this printer group prints with.
+        std::vector<bool> used;
+        /// For every extruder: the extruder (1-based) that prints its color after the fit.
+        std::vector<unsigned> new_extruder_of;
+        /// Used extruders (0-based) whose color matches no loaded filament.
+        std::vector<size_t> unmatched;
     };
 
     /**
@@ -568,6 +576,17 @@ public:
         const std::vector<std::string>& loaded_hex_colors,
         const std::vector<std::string>& old_hex_colors,
         bool apply
+    );
+
+    /**
+     * @brief ColorSlicer: moves the model of this printer group from extruder i + 1 to
+     * @p new_extruder_of[i] (object and volume extruders, multi-material painting) and enables the
+     * extruders it prints with afterwards. Objects of other groups, or in several groups, stay.
+     */
+    void apply_extruder_mapping(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<unsigned>& new_extruder_of
     );
 
     IMessageDialogProvider* dialog_provider() { return m_dialog_provider; }

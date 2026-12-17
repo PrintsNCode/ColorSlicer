@@ -189,11 +189,9 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         return report_error(Biz::_u8L("Loading file failed: The loaded project is empty."));
     }
 
-    // ColorSlicer: filaments loaded in the selected Connect printer, taken before the new project
-    // changes the selection. A multicolor file is then printed with them instead of replacing them.
-    const std::vector<std::string> loaded_colors = result.project.imported_colors().has_value() ?
-        m_physical_printer_interactor.selected_printer_colors() :
-        std::vector<std::string>{};
+    // ColorSlicer: a file keeps its own colors when it is opened. The colors of the printer replace
+    // them only with "Sync colors from printer" (PhysicalPrinterInteractor::sync_colors_with_printer).
+    const std::vector<std::string> loaded_colors;
 
     SelectionId project_id;
     {
@@ -967,6 +965,31 @@ void ProjectInteractor::on_virtual_extruders_changed(
     }
 }
 
+namespace {
+/// ColorSlicer: objects of the printer group @p config_container_id. An object with instances in
+/// several groups is left out, it prints with the colors of both.
+std::vector<ModelObject*> color_group_objects(Project& project, SelectionId config_container_id)
+{
+    std::vector<ModelObject*> group_objects;
+    for (ModelObject* object : project.model().objects) {
+        if (object == nullptr)
+            continue;
+        const bool single_group = project.config_containers().size() == 1;
+        const bool here = single_group || std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
+            return instance->get_last_bed().config_container_id == config_container_id;
+        });
+        const bool elsewhere = !single_group && std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
+            return instance->get_last_bed().config_container_id != config_container_id;
+        });
+        if (here && !elsewhere)
+            group_objects.push_back(object);
+        else if (here)
+            SPDLOG_INFO("Color fit: object '{}' is in several printer groups, left alone", object->name);
+    }
+    return group_objects;
+}
+} // namespace
+
 ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
     SelectionId project_id,
     SelectionId config_container_id,
@@ -995,23 +1018,7 @@ ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
         return {};
     }
     // Only the objects of this printer group move: the other groups have their own extruder colors.
-    // An object with instances in several groups is left alone, it prints with both.
-    std::vector<ModelObject*> group_objects;
-    for (ModelObject* object : project->model().objects) {
-        if (object == nullptr)
-            continue;
-        const bool single_group = project->config_containers().size() == 1;
-        const bool here = single_group || std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
-            return instance->get_last_bed().config_container_id == config_container_id;
-        });
-        const bool elsewhere = !single_group && std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
-            return instance->get_last_bed().config_container_id != config_container_id;
-        });
-        if (here && !elsewhere)
-            group_objects.push_back(object);
-        else if (here)
-            SPDLOG_INFO("Color fit: object '{}' is in several printer groups, left alone", object->name);
-    }
+    std::vector<ModelObject*> group_objects = color_group_objects(*project, config_container_id);
     const bool can_move = !group_objects.empty();
 
     // Extruders the model really prints with.
@@ -1050,6 +1057,17 @@ ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
     const CI::SlotPlan plan = CI::plan_slots(current, used, loaded);
 
     ColorFit fit;
+    fit.old_colors      = old_hex;
+    fit.used            = used;
+    fit.new_extruder_of = plan.new_slot_of_old;
+    for (size_t i = 0; i < slots; ++i) {
+        if (!used[i])
+            continue;
+        const unsigned to   = plan.new_slot_of_old[i];
+        const bool to_known = to >= 1 && to <= slots && loaded[to - 1].has_value();
+        if (!to_known || std::ranges::find(plan.merged, i) != plan.merged.end())
+            fit.unmatched.push_back(i);
+    }
     for (const CI::Rgba& c : plan.slot_colors)
         fit.colors.push_back(CI::to_hex(c));
     for (size_t i = 0; i < slots; ++i)
@@ -1078,7 +1096,22 @@ ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
         return fit;
     }
 
-    const std::vector<unsigned>& new_extruder_of = plan.new_slot_of_old;
+    this->apply_extruder_mapping(project_id, config_container_id, plan.new_slot_of_old);
+    return fit;
+}
+
+void ProjectInteractor::apply_extruder_mapping(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const std::vector<unsigned>& new_extruder_of
+)
+{
+    Project* project = m_workbench.find_project_by_id(project_id);
+    if (project == nullptr || project->find_config_container(config_container_id) == nullptr) {
+        return;
+    }
+    const std::vector<ModelObject*> group_objects = color_group_objects(*project, config_container_id);
+    const size_t slots = new_extruder_of.size();
     const auto remap = [&new_extruder_of](int extruder) {
         return extruder >= 1 && static_cast<size_t>(extruder) <= new_extruder_of.size() ?
             static_cast<int>(new_extruder_of[static_cast<size_t>(extruder) - 1]) :
@@ -1138,7 +1171,6 @@ ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
     if (enable_more) {
         m_extruder_interactor.merge_extruders(project_id, config_container_id, {}, enabled);
     }
-    return fit;
 }
 
 tl::expected<void, std::string> ProjectInteractor::apply_virtual_extruders(

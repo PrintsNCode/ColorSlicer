@@ -3,6 +3,7 @@
 #include <string>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace Slic3r::Biz {
 
@@ -50,6 +51,27 @@ public:
     show_error_dialog(const std::string& text, const std::string& title = std::string()) = 0;
 
     
+    /**
+     * @brief ColorSlicer: lets the user pick one of @p choices.
+     * @param callback Gets the index picked, or nullopt when the dialog was cancelled. Providers
+     * without a user interface answer @p selection.
+     */
+    virtual void show_choice_dialog(
+        const std::string& title,
+        const std::string& text,
+        const std::vector<std::string>& choices,
+        int selection,
+        const std::function<void(std::optional<int>)>& callback
+    )
+    {
+        (void) title;
+        (void) text;
+        (void) choices;
+        if (callback) {
+            callback(selection);
+        }
+    }
+
     virtual std::optional<StepLoadDialogResult> show_load_step_dialog(
         const std::string& filename,
         double linear_precision,
