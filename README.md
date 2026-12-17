@@ -186,6 +186,10 @@ default): it reads the latest release of this repository from the GitHub API, co
 PrusaSlicer itself arrive inside ColorSlicer releases. Profile updates of Prusa (printers, filaments, colors) are
 not affected: they keep coming from Prusa as before.
 
+**Version numbers.** People see *<PrusaSlicer beta>.<release>*: `3.0.0-beta1-colorslicer.3` is shown as
+**ColorSlicer 1.03** (window title, new version notice, Release name), the first release on beta2 is 2.01. The tag
+keeps the full form because the notice compares versions with semver, where it sorts correctly.
+
 **Releasing a version:** set `COLORSLICER_VERSION` in [`colorslicer-version.inc`](colorslicer-version.inc), commit,
 then push the tag `v` + that version. The Windows workflow refuses a tag that does not match.
 

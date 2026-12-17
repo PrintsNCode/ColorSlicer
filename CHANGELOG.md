@@ -3,7 +3,8 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
-## v3.0.0-beta1-colorslicer.3 (2026-12-17)
+## ColorSlicer 1.03 — v3.0.0-beta1-colorslicer.3 (2026-12-17)
+Versions now read <PrusaSlicer beta>.<release> (1.03, then 2.01 on beta2).
 Tools with the same settings are saved as one tool print preset (unticked identical tools follow the saved one);
 *Keep all* in the unsaved changes dialog; the save dialog ticks only the main preset; Spanish *Guardar ajuste*.
 [Notes](doc/releases/v3.0.0-beta1-colorslicer.3.md)

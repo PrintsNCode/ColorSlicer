@@ -57,4 +57,11 @@ std::optional<OnlineVersion> version_to_notify(
     const std::string& skipped_prerelease
 );
 
+/**
+ * ColorSlicer: the version people see, "1.03" for "3.0.0-beta1-colorslicer.3": the number of the
+ * PrusaSlicer alpha / beta / rc (its major version for a final one) and two digits of the
+ * ColorSlicer release. Other versions are returned as they are.
+ */
+std::string colorslicer_display_version(const std::string& version);
+
 } // namespace Slic3r::Biz::AppVersion

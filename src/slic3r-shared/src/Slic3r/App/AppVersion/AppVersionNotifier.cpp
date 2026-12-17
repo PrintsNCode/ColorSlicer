@@ -172,7 +172,7 @@ void AppVersionNotifier::show(const Biz::AppVersion::OnlineVersion& online)
     const std::string version = online.version.to_string();
     const bool prerelease     = online.prerelease;
 
-    // TRN New version notification (ColorSlicer). {} is the version, for example 3.0.0-beta1-colorslicer.3.
+    // TRN New version notification (ColorSlicer). {} is the version, for example 1.03.
     const std::string text = Biz::_u8L("ColorSlicer {} is available.");
 
     AppServices::instance().pop_notification_center().upsert_notification(
@@ -183,7 +183,7 @@ void AppVersionNotifier::show(const Biz::AppVersion::OnlineVersion& online)
             PopNotificationLayoutHeaderTextButtons{
                 // TRN New version notification header.
                 Biz::_u8L("New version available"),
-                fmt::format(fmt::runtime(text), version),
+                fmt::format(fmt::runtime(text), Biz::AppVersion::colorslicer_display_version(version)),
                 {PopNotificationButtonData{
                      prerelease
                          // TRN New version notification button opening the GitHub releases page.

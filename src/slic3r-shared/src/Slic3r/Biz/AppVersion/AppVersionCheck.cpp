@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "Slic3r/Biz/AppVersion/AppVersionCheck.hpp"
 
 #include "Slic3r/Biz/Network/IHttp.hpp"
@@ -168,6 +169,34 @@ std::optional<OnlineVersion> version_to_notify(
         return std::nullopt;
     }
     return OnlineVersion{*online.prerelease, true};
+}
+
+std::string colorslicer_display_version(const std::string& version)
+{
+    const std::string marker = "-colorslicer.";
+    const size_t at          = version.rfind(marker);
+    if (at == std::string::npos) {
+        return version;
+    }
+    const std::string number = version.substr(at + marker.size());
+    if (number.empty() || !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) {
+        return version;
+    }
+    const std::string base = version.substr(0, at);
+    std::string stage;
+    if (const size_t dash = base.find('-'); dash != std::string::npos) {
+        // Trailing digits of the pre-release, "1" of "beta1".
+        size_t end = base.size();
+        size_t begin = end;
+        while (begin > dash + 1 && base[begin - 1] >= '0' && base[begin - 1] <= '9') {
+            --begin;
+        }
+        stage = base.substr(begin, end - begin);
+    }
+    if (stage.empty()) {
+        stage = base.substr(0, base.find('.'));
+    }
+    return stage + "." + (number.size() < 2 ? "0" + number : number);
 }
 
 } // namespace Slic3r::Biz::AppVersion

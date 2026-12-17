@@ -216,3 +216,13 @@ TEST_CASE("ColorSlicer: a newer ColorSlicer release is notified, the running one
     CHECK(!version_to_notify(online, Semver("3.0.0-beta1-colorslicer.2"), {}, "", "3.0.0-beta1-colorslicer.3")
                .has_value());
 }
+
+TEST_CASE("ColorSlicer: the version people see", "[AppVersion]")
+{
+    CHECK(colorslicer_display_version("3.0.0-beta1-colorslicer.3") == "1.03");
+    CHECK(colorslicer_display_version("3.0.0-beta2-colorslicer.1") == "2.01");
+    CHECK(colorslicer_display_version("3.0.0-beta1-colorslicer.12") == "1.12");
+    CHECK(colorslicer_display_version("3.0.0-alpha15-colorslicer.2") == "15.02");
+    CHECK(colorslicer_display_version("3.0.0-stable-colorslicer.1") == "3.01");
+    CHECK(colorslicer_display_version("2.9.4") == "2.9.4");
+}

@@ -121,8 +121,15 @@ jobs:
               $notes = 'dist/notes.md'
           }
           "NOTES_FILE=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
-          $tag = '${{ github.ref_name }}'
-          "RELEASE_NAME=ColorSlicer $($tag.TrimStart('v'))" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          # "3.0.0-beta1-colorslicer.3" -> "ColorSlicer 1.03 (PrusaSlicer 3.0.0-beta1)"
+          $name = "ColorSlicer $tag"
+          if ($tag -match '^(?<base>[0-9.]+(-(?<pre>[a-z]+)(?<stage>[0-9]*))?)-colorslicer\.(?<n>[0-9]+)$') {
+              $stage = if ($Matches.stage) { $Matches.stage } else { $Matches.base.Split('.')[0] }
+              $n = [int]$Matches.n
+              $name = "ColorSlicer $stage.$($n.ToString('00')) (PrusaSlicer $($Matches.base))"
+          }
+          "RELEASE_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Attach zip to the Release (tags only)
         if: startsWith(github.ref, 'refs/tags/')

@@ -9,7 +9,8 @@
 #define COLORSLICER_VERSION "@COLORSLICER_VERSION@"
 // ColorSlicer: title of the main window, the official PrusaSlicer + this extension (also how a second
 // instance finds the first one on Windows).
-#define COLORSLICER_TITLE "@SLIC3R_APP_NAME@ @SLIC3R_VERSION@ + ColorSlicer.@COLORSLICER_NUMBER@"
+#define COLORSLICER_DISPLAY "@COLORSLICER_DISPLAY@"
+#define COLORSLICER_TITLE "@SLIC3R_APP_NAME@ @SLIC3R_VERSION@ + ColorSlicer @COLORSLICER_DISPLAY@"
 
 namespace Slic3r {
     constexpr const char* APP_NAME = SLIC3R_APP_NAME;
