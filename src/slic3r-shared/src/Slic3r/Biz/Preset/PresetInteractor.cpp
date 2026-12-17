@@ -937,6 +937,42 @@ void PresetInteractor::save_user_tool_print_presets()
         if (!new_names.at(PresetKind::FdmToolPrint).at(slot_index).empty())
             saved_tool_slots.insert(slot_index);
     }
+    // ColorSlicer: a tool slot named like an earlier one (the dialog allows it only for the same
+    // settings) is not saved again: it takes the preset saved for that slot.
+    std::map<size_t, size_t> follows;
+    std::vector<size_t> written_slots;
+    for (const size_t slot_index : saved_tool_slots) {
+        const std::string& name = new_names.at(PresetKind::FdmToolPrint).at(slot_index);
+        const auto leader       = std::ranges::find_if(
+            written_slots,
+            [&](size_t other)
+            {
+                return new_names.at(PresetKind::FdmToolPrint).at(other) == name
+                    && same_tool_print_settings(other, slot_index);
+            }
+        );
+        if (leader != written_slots.end()) {
+            follows[slot_index] = *leader;
+        } else {
+            written_slots.push_back(slot_index);
+        }
+    }
+    // Unticked tool slots with exactly the settings of a saved one take its preset too, so one
+    // saved tool preset covers every extruder set up the same way.
+    for (size_t slot_index{}; slot_index < tools_cnt; slot_index++) {
+        if (saved_tool_slots.contains(slot_index) || !selected_preset.is_tool_enabled(slot_index)) {
+            continue;
+        }
+        for (const size_t leader : written_slots) {
+            if (same_tool_print_settings(leader, slot_index)) {
+                follows[slot_index] = leader;
+                break;
+            }
+        }
+    }
+    for (const auto& [slot_index, leader] : follows) {
+        saved_tool_slots.insert(slot_index);
+    }
     const bool save_print = !new_names.at(PresetKind::FdmPrint).front().empty();
     std::optional<UnsavedChangesBeforeRefill> unsaved_changes = unsaved_changes_reverted_by_save(
         save_print ? PresetKind::FdmPrint : PresetKind::FdmToolPrint,
@@ -946,8 +982,8 @@ void PresetInteractor::save_user_tool_print_presets()
     // Only the last refill added to the bag is performed (they share the dedup tag),
     // so the print preset is saved last: its refill covers the tool print presets too.
     // The unsaved changes are resolved by that last refill only.
-    for (const size_t slot_index : saved_tool_slots) {
-        const bool is_last = !save_print && slot_index == *saved_tool_slots.rbegin();
+    for (const size_t slot_index : written_slots) {
+        const bool is_last = !save_print && slot_index == written_slots.back();
         save_user_preset_internal(
             PresetKind::FdmToolPrint,
             slot_index,
@@ -966,6 +1002,20 @@ void PresetInteractor::save_user_tool_print_presets()
             std::move(new_names.at(PresetKind::FdmPrint).front()),
             bag,
             std::move(unsaved_changes)
+        );
+    }
+
+    if (!follows.empty()) {
+        bag.add(
+            [this, follows]()
+            {
+                for (const auto& [slot_index, leader] : follows) {
+                    const auto& tools = selected_printer_preset().tools;
+                    if (leader < tools.size()) {
+                        select_tool_print_preset(slot_index, tools.at(leader).id, false);
+                    }
+                }
+            }
         );
     }
 
@@ -5735,6 +5785,17 @@ void PresetInteractor::select_materials_by_type(const PreferredMaterialTypes& ma
         bag.add([this] { invoke_slicing_input_changed(); });
         m_backup_store.invalidate_backup(m_selected_project_id);
     }
+}
+
+bool PresetInteractor::same_tool_print_settings(size_t a, size_t b) const
+{
+    const auto& tools = selected_printer_preset().tools;
+    if (a >= tools.size() || b >= tools.size()) {
+        return false;
+    }
+    const auto& box_a = tools[a].config_box();
+    const auto& box_b = tools[b].config_box();
+    return tools[a].id == tools[b].id && box_a.items == box_b.items && box_a.overrides == box_b.overrides;
 }
 
 } // namespace Slic3r::Biz::Preset

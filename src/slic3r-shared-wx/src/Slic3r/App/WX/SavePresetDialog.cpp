@@ -5,6 +5,7 @@
 #include "Slic3r/App/WX/BitmapGetters.hpp"
 #include "Slic3r/App/WX/WidgetsConfig.hpp"
 #include "Slic3r/App/WX/I18N.hpp"
+#include "Slic3r/Biz/Preset/PresetInteractor.hpp"
 
 #include <vector>
 #include <memory>
@@ -504,7 +505,11 @@ void SavePresetDialog::check_reserved_preset_names(PresetKind kind)
         std::vector<std::string> reserved_preset_names{};
         if (size_t slot_index{item_checked->slot_index()}; slot_index > 0) {
             for (const auto& item : items_with_kind) {
-                if (item->is_selected() && item->slot_index() < slot_index) {
+                // ColorSlicer: tools with exactly the same settings may share one name, they
+                // are saved as one preset.
+                const bool same_settings = kind == PresetKind::FdmToolPrint
+                    && m_preset_interactor.same_tool_print_settings(item->slot_index(), slot_index);
+                if (item->is_selected() && item->slot_index() < slot_index && !same_settings) {
                     reserved_preset_names.emplace_back(item->preset_name());
                 }
             }

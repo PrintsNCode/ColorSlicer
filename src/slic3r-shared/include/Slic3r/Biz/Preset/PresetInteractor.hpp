@@ -50,6 +50,15 @@ public:
 
     virtual boost::filesystem::path
     selected_user_preset_path(Domain::Preset::PresetKind kind, const std::string& preset_name) const = 0;
+
+    /// ColorSlicer: true when tool slots @p a and @p b hold the same tool print preset with the same
+    /// values, so they can be saved as one preset under one name.
+    virtual bool same_tool_print_settings(size_t a, size_t b) const
+    {
+        (void) a;
+        (void) b;
+        return false;
+    }
 };
 
 class IPresetChangedListener;
@@ -424,6 +433,8 @@ public:
      * preset of that type (as picking a Connect printer does), the other slots stay.
      */
     void select_materials_by_type(const PreferredMaterialTypes& material_types);
+
+    bool same_tool_print_settings(size_t a, size_t b) const override;
     /**
      * @param user - set this to true if action came from user (e.g. clicking a button)
      * so this would invalidate Project in a BackupStore and make the selection the last
