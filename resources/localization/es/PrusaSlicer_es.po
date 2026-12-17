@@ -2475,16 +2475,16 @@ msgstr ""
 
 #: src/slic3r/GUI/Preferences.cpp:350
 msgid "Suppress \" - default - \" presets"
-msgstr "Suprimir los ajustes iniciales \"- predeterminado -\""
+msgstr "Ocultar los ajustes \"- predeterminado -\""
 
 #: src/slic3r/GUI/Preferences.cpp:351
 msgid ""
 "Suppress \" - default - \" presets in the Print / Filament / Printer "
 "selections once there are any other valid presets available."
 msgstr ""
-"Suprimir los ajustes iniciales \"- predeterminado -\" en las selecciones "
-"Imprimir / Filamento / Impresora una vez que haya otros ajustes "
-"preestablecidos disponibles."
+"Ocultar los ajustes \"- predeterminado -\" en las selecciones Imprimir / "
+"Filamento / Impresora una vez que haya otros ajustes preestablecidos "
+"disponibles."
 
 #: src/slic3r/GUI/Preferences.cpp:355
 msgid "Suppress \" Template \" filament presets"
@@ -2500,7 +2500,7 @@ msgstr ""
 
 #: src/slic3r/GUI/Preferences.cpp:360
 msgid "Show incompatible print and filament presets"
-msgstr "Mostrar impresiones incompatibles y ajustes iniciales de filamentos"
+msgstr "Mostrar ajustes de impresión y filamento incompatibles"
 
 #: src/slic3r/GUI/Preferences.cpp:361
 msgid ""
@@ -5842,7 +5842,7 @@ msgstr "Guardar los ajustes de material como"
 #: src/slic3r-shared/src/Slic3r/App/Material/MaterialSettingsDialog.cpp:76
 #: src/slic3r-shared/src/Slic3r/App/Plater/TextDialog.cpp:161
 msgid "Save preset"
-msgstr "Guardar ajuste inicial"
+msgstr "Guardar ajuste"
 
 #: src/slic3r-shared-wx/src/Slic3r/App/WX/SavePresetDialog.cpp:289
 msgid "Save presets"
@@ -18018,9 +18018,7 @@ msgstr "No puedes cargar un proyecto SLA con varias piezas en la base"
 
 #: src/slic3r/GUI/Jobs/SLAImportJob.cpp:153
 msgid "Please check your object list before preset changing."
-msgstr ""
-"Por favor comprueba tu lista de objetos antes de cambiar los ajustes "
-"iniciales."
+msgstr "Revisa la lista de objetos antes de cambiar de ajuste."
 
 #: src/slic3r/GUI/Jobs/SLAImportJob.cpp:154
 msgid "Attention!"
