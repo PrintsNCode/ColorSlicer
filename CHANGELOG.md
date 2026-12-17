@@ -6,8 +6,9 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 ## v3.0.0-beta1-colorslicer.2 (2026-12-17)
 Sync button next to the printer preset cog; colors sync only on demand (opening a 3MF keeps its colors); a dialog
 shows every model color next to the extruder that prints it, with swatches, to check and change; syncing
-switches on the extruders with a filament; plates with different colors get their own printer groups. New version notice for ColorSlicer
-releases (GitHub) instead of PrusaSlicer ones; own version number in `colorslicer-version.inc`.
+switches on the extruders with a filament and puts the loaded material and color on every head; plates with different colors get their own printer groups. New version notice for ColorSlicer
+releases (GitHub) instead of PrusaSlicer ones; own version number in `colorslicer-version.inc`;
+window title "PrusaSlicer 3.0.0-beta1 + ColorSlicer.2".
 [Notes](doc/releases/v3.0.0-beta1-colorslicer.2.md)
 
 ## v3.0.0-beta1-colorslicer.1 (2026-12-16)
