@@ -894,11 +894,15 @@ void PresetInteractor::save_user_preset(
 
 void PresetInteractor::save_user_print_preset_as(const std::string& name)
 {
-    InvokeLaterBag bag;
-    const auto kind = Domain::Preset::print_kind(selected_printer_preset().hw_config.technology);
-    m_unsaved_changes_selected_ids = from_selected_preset(selected_printer_preset());
-    save_user_preset_internal(kind, 0, {}, name, bag, unsaved_changes_reverted_by_save(kind, {}));
-    bag.add([this] { set_last_selection(selected_printer_preset()); });
+    m_keep_unsaved_changes_silently = true;
+    {
+        InvokeLaterBag bag;
+        const auto kind = Domain::Preset::print_kind(selected_printer_preset().hw_config.technology);
+        m_unsaved_changes_selected_ids = from_selected_preset(selected_printer_preset());
+        save_user_preset_internal(kind, 0, {}, name, bag, unsaved_changes_reverted_by_save(kind, {}));
+        bag.add([this] { set_last_selection(selected_printer_preset()); });
+    }
+    m_keep_unsaved_changes_silently = false;
 }
 
 void PresetInteractor::save_user_tool_print_presets()
@@ -1287,6 +1291,53 @@ PresetInteractor::unsaved_changes_ignoring_disabled_tools(const SelectedPresetPt
     };
 }
 
+namespace {
+/// ColorSlicer: the decisions of "Keep all" in the unsaved changes dialog: every modification
+/// of @p selected against @p original is transferred.
+PresetsSwitchStates keep_all_unsaved_changes(
+    const Domain::ConfigPack& original,
+    const Domain::ConfigPack& selected
+)
+{
+    using Domain::Preset::PresetKind;
+    PresetsSwitchStates states;
+    const auto add = [&states](
+                         const Domain::ConfigBox& from,
+                         const Domain::ConfigBox& to,
+                         PresetKind kind,
+                         std::optional<size_t> slot
+                     )
+    {
+        const std::vector<std::string> keys = to.diff_keys(from);
+        if (keys.empty())
+            return;
+        PresetSwitchState state{.operation = PresetDiffOperation::Transfer};
+        for (const std::string& key : keys) {
+            const auto found = to.find(key);
+            if (found.item == nullptr)
+                continue;
+            if (found.is_override)
+                state.overrides.emplace(key, found.item->value());
+            else
+                state.items.emplace(key, found.item->value());
+        }
+        states.emplace(PresetSwitchKindId{kind, slot}, std::move(state));
+    };
+    if (const auto* fdm_original = std::get_if<Domain::ConfigPackFDM>(&original)) {
+        const auto* fdm_selected = std::get_if<Domain::ConfigPackFDM>(&selected);
+        if (fdm_selected == nullptr)
+            return states;
+        add(fdm_original->printer, fdm_selected->printer, PresetKind::FdmPrinter, std::nullopt);
+        add(fdm_original->print, fdm_selected->print, PresetKind::FdmPrint, std::nullopt);
+        for (size_t i = 0; i < fdm_original->tool.size() && i < fdm_selected->tool.size(); ++i)
+            add(fdm_original->tool[i], fdm_selected->tool[i], PresetKind::FdmToolPrint, i);
+        for (size_t i = 0; i < fdm_original->filament.size() && i < fdm_selected->filament.size(); ++i)
+            add(fdm_original->filament[i], fdm_selected->filament[i], PresetKind::FdmMaterial, i);
+    }
+    return states;
+}
+} // namespace
+
 void PresetInteractor::resolve_unsaved_changes_after_refill(
     const UnsavedChangesBeforeRefill& unsaved_changes,
     const std::string& dialog_title,
@@ -1301,18 +1352,21 @@ void PresetInteractor::resolve_unsaved_changes_after_refill(
     Domain::ConfigPack config_new = presets_new.config();
 
     // The preset is already saved, so the dialog can't be canceled.
-    PresetsSwitchStates exit_states = m_dialog_manager->show_unsaved_changes_dialog(
-        dialog_title,
-        unsaved_changes.config_original,
-        unsaved_changes.config_selected,
-        &config_new,
-        unsaved_changes.preset_names,
-        presets_new.names(),
-        *this,
-        Domain::Preset::get_feature<bool>(selected_preset.hw_config.features, "multi_extruder")
-            .value_or(false),
-        UnsavedChangesDialogMode::DecisionRequired
-    );
+    // ColorSlicer: saving the print preset of a 3MF keeps every other modification without asking.
+    PresetsSwitchStates exit_states = m_keep_unsaved_changes_silently ?
+        keep_all_unsaved_changes(unsaved_changes.config_original, unsaved_changes.config_selected) :
+        m_dialog_manager->show_unsaved_changes_dialog(
+            dialog_title,
+            unsaved_changes.config_original,
+            unsaved_changes.config_selected,
+            &config_new,
+            unsaved_changes.preset_names,
+            presets_new.names(),
+            *this,
+            Domain::Preset::get_feature<bool>(selected_preset.hw_config.features, "multi_extruder")
+                .value_or(false),
+            UnsavedChangesDialogMode::DecisionRequired
+        );
 
     // A non-cancelable dialog decides about each preset. An empty result (e.g. from a dialog
     // manager without UI) transfers nothing, i.e. the unsaved changes are discarded.

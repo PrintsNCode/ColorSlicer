@@ -1272,6 +1272,8 @@ private:
         const std::set<size_t>& saved_slots
     ) const;
     std::optional<UnsavedChangesBeforeRefill> unsaved_changes_reverted_by_print_switch() const;
+    /// ColorSlicer: resolve_unsaved_changes_after_refill() keeps every modification, no dialog.
+    bool m_keep_unsaved_changes_silently{false};
     std::optional<UnsavedChangesBeforeRefill>
     unsaved_changes_ignoring_disabled_tools(const SelectedPresetPtrs& refilled) const;
     /**

@@ -71,6 +71,8 @@ public:
     void update_item_enabling(wxDataViewItem item);
 
     std::vector<std::string> options(Slic3r::Domain::Preset::PresetKind kind, bool selected);
+    /// ColorSlicer: ticks or unticks every row.
+    void set_all_toggled(bool toggle);
     std::vector<std::string> selected_options();
     std::vector<std::string> unselected_options();
 };

@@ -24,8 +24,10 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
   arranging adds beds when they do not fit. Nothing is left far away any more.
 - **3MF settings** button in the print settings: the print settings of the opened 3MF next to the preset in
   use (also after switching presets), to use the ticked ones or restore the preset (experimental).
-- **Compare presets**: tick values and *Copy left/right values to my presets*; printer settings are never
-  copied.
+- **Compare presets**: choose the left or right preset and *Copy all* or *Copy ticked* (with *Tick all* /
+  *Untick all*) into the presets in use; printer settings are never copied.
+- Opening a 3MF no longer asks to keep or discard the changes of the tool presets: they are kept and shown as
+  modified.
 - The error about a setting using a switched off extruder has *Don't show again* (Preferences shows it
   again); "Colors synced with the printer" goes away after 8 s.
 - User presets: ColorSlicer keeps using the same data folder (`PrusaSlicer3-dev`) when PrusaSlicer moves to

@@ -12,6 +12,7 @@
 
 class wxStaticText;
 class wxButton;
+class wxChoice;
 class wxCheckBox;
 
 namespace Slic3r::Biz::Preset {
@@ -71,7 +72,7 @@ private:
     void create_tree();
     void compare();
     /// ColorSlicer: puts the ticked values of @p location into the presets in use.
-    void copy_to_current(Diff::Location location);
+    void copy_to_current(Diff::Location location, bool only_ticked);
 
     void update_tree();
 
@@ -105,6 +106,7 @@ private:
     size_t m_tool_right{0};
     wxButton* m_copy_left_button{nullptr};
     wxButton* m_copy_right_button{nullptr};
+    wxChoice* m_copy_from{nullptr};
 };
 
 /**

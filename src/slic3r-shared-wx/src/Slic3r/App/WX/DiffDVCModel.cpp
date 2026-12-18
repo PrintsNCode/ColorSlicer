@@ -448,6 +448,14 @@ void DiffDVCModel::UpdateItemEnabling(wxDataViewItem item)
     update_parents(node);
 }
 
+void DiffDVCModel::SetAllToggles(bool toggle)
+{
+    for (std::unique_ptr<ModelNode>& node : m_preset_nodes) {
+        node->Toggle(toggle);
+        UpdateItemEnabling(wxDataViewItem(node.get()));
+    }
+}
+
 bool DiffDVCModel::IsEnabledItem(const wxDataViewItem& item)
 {
     assert(item.IsOk());

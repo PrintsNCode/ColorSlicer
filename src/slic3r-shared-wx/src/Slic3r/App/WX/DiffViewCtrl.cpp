@@ -182,6 +182,13 @@ void DiffViewCtrl::update_item_enabling(wxDataViewItem item)
     m_empty_selection = selected_options().empty();
 }
 
+void DiffViewCtrl::set_all_toggled(bool toggle)
+{
+    model->SetAllToggles(toggle);
+    Refresh();
+    m_empty_selection = selected_options().empty();
+}
+
 std::vector<std::string> DiffViewCtrl::options(Slic3r::Domain::Preset::PresetKind kind, bool selected)
 {
     std::vector<std::string> ret;

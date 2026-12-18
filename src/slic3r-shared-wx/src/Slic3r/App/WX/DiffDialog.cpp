@@ -18,6 +18,7 @@
 #include <wx/app.h>
 #include <wx/stattext.h>
 #include <wx/button.h>
+#include <wx/choice.h>
 #include <wx/checkbox.h>
 #include <wx/string.h>
 #include <wx/scrolwin.h>
@@ -166,18 +167,38 @@ DiffDialog::DiffDialog(
     main_sizer->Add(m_tree, 1, wxEXPAND | wxALL, border);
     main_sizer->Add(m_bottom_info_line, 0, wxEXPAND | wxALL, border);
 
-    // ColorSlicer: the ticked values of one side go into the presets being used (they show up as
-    // modified, to be saved or reverted). Printer settings are never copied.
+    // ColorSlicer: values of one side go into the presets being used (they show up as modified,
+    // to be saved or reverted): all of them or only the ticked ones. Printer settings never.
     auto* copy_sizer = new wxBoxSizer(wxHORIZONTAL);
-    m_copy_left_button = new wxButton(this, wxID_ANY, _L("Copy left values to my presets"));
+    auto* tick_all   = new wxButton(this, wxID_ANY, _L("Tick all"));
+    tick_all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_tree->set_all_toggled(true); });
+    auto* untick_all = new wxButton(this, wxID_ANY, _L("Untick all"));
+    untick_all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_tree->set_all_toggled(false); });
+    // TRN ColorSlicer: compare presets, the side whose values are copied into the presets in use.
+    auto* from_label = new wxStaticText(this, wxID_ANY, _L("Copy to my presets the values of:"));
+    m_copy_from = new wxChoice(this, wxID_ANY);
+    m_copy_from->Append(_L("Left preset"));
+    m_copy_from->Append(_L("Right preset"));
+    m_copy_from->SetSelection(0);
+    m_copy_left_button = new wxButton(this, wxID_ANY, _L("Copy ticked"));
     m_copy_left_button->SetToolTip(_L(
-        "Puts the ticked values of the left presets into the print, tool and filament presets you "
-        "are using. They show up as modified: save them or revert them."
+        "Puts the ticked values into the print, tool and filament presets you are using. They show "
+        "up as modified: save them or revert them."
     ));
-    m_copy_left_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copy_to_current(Location::Left); });
-    m_copy_right_button = new wxButton(this, wxID_ANY, _L("Copy right values to my presets"));
-    m_copy_right_button->SetToolTip(m_copy_left_button->GetToolTipText());
-    m_copy_right_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copy_to_current(Location::Right); });
+    m_copy_left_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        copy_to_current(m_copy_from->GetSelection() == 1 ? Location::Right : Location::Left, true);
+    });
+    m_copy_right_button = new wxButton(this, wxID_ANY, _L("Copy all"));
+    m_copy_right_button->SetToolTip(_L(
+        "Puts every different value into the print, tool and filament presets you are using."
+    ));
+    m_copy_right_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        copy_to_current(m_copy_from->GetSelection() == 1 ? Location::Right : Location::Left, false);
+    });
+    copy_sizer->Add(tick_all, 0, wxRIGHT, border);
+    copy_sizer->Add(untick_all, 0, wxRIGHT, 3 * border);
+    copy_sizer->Add(from_label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, border);
+    copy_sizer->Add(m_copy_from, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, border);
     copy_sizer->Add(m_copy_left_button, 0, wxRIGHT, border);
     copy_sizer->Add(m_copy_right_button, 0);
     main_sizer->Add(copy_sizer, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, border);
@@ -922,7 +943,7 @@ bool DiffDialog::show_materials() const
         || m_kind.value() == PresetKind::SlaMaterial;
 }
 
-void DiffDialog::copy_to_current(Location location)
+void DiffDialog::copy_to_current(Location location, bool only_ticked)
 {
     using Domain::Preset::PresetKind;
     // The interactor of the app, given as const to a dialog which only compared until now.
@@ -938,7 +959,12 @@ void DiffDialog::copy_to_current(Location location)
         }
         const size_t tool = location == Location::Left ? m_tool_left : m_tool_right;
         const std::vector<size_t> indexes{kind == PresetKind::FdmPrint ? size_t{0} : tool};
-        for (const std::string& key : m_tree->options(kind, true)) {
+        std::vector<std::string> keys = m_tree->options(kind, true);
+        if (!only_ticked) {
+            const std::vector<std::string> unticked = m_tree->options(kind, false);
+            keys.insert(keys.end(), unticked.begin(), unticked.end());
+        }
+        for (const std::string& key : keys) {
             const Domain::ConfigItem* item = source->find(key).item;
             if (item == nullptr) {
                 continue;

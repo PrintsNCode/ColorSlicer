@@ -39890,3 +39890,39 @@ msgstr ""
 "Este 3MF trae {} ajustes de impresión propios. Están en el ajuste de impresión "
 "con el nombre del archivo (3MF · ...); el ajuste de PrusaSlicer no se toca, "
 "para poder compararlos."
+
+msgid "Tick all"
+msgstr "Marcar todo"
+
+msgid "Untick all"
+msgstr "Desmarcar todo"
+
+msgid "Copy to my presets the values of:"
+msgstr "Copiar a mis ajustes los valores del:"
+
+msgid "Left preset"
+msgstr "Ajuste izquierdo"
+
+msgid "Right preset"
+msgstr "Ajuste derecho"
+
+msgid "Copy ticked"
+msgstr "Copiar marcados"
+
+msgid "Copy all"
+msgstr "Copiar todo"
+
+msgid ""
+"Puts the ticked values into the print, tool and filament presets you are "
+"using. They show up as modified: save them or revert them."
+msgstr ""
+"Pone los valores marcados en los ajustes de impresión, herramienta y "
+"filamento que estás usando. Aparecen como modificados: guárdalos o "
+"descártalos."
+
+msgid ""
+"Puts every different value into the print, tool and filament presets you "
+"are using."
+msgstr ""
+"Pone todos los valores distintos en los ajustes de impresión, herramienta y "
+"filamento que estás usando."

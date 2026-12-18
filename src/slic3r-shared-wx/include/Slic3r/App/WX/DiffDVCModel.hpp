@@ -231,6 +231,8 @@ public:
     );
 
     void UpdateItemEnabling(wxDataViewItem item);
+    /// ColorSlicer: ticks or unticks every row.
+    void SetAllToggles(bool toggle);
     bool IsEnabledItem(const wxDataViewItem& item);
 
     unsigned int GetColumnCount() const override
