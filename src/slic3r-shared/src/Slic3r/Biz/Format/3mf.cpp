@@ -1,3 +1,6 @@
+#include <optional>
+#include <cctype>
+#include <functional>
 #include "Slic3r/Biz/Format/3mf/ForeignPrint.hpp"
 #include "Slic3r/Biz/Format/3mf.hpp"
 
@@ -395,6 +398,92 @@ void set_volume_extruder(ModelVolume& volume, const unsigned extruder)
 }
 
 // Writes strings (empty = not painted) into painting of the volume.
+/**
+ * ColorSlicer: the painting string of one triangle (hex digits, last digit first) in the form
+ * TriangleSelector reads, uppercase; nullopt when it is cut short, has another character or a
+ * state out of range. A file with such a string (seen in a 3MF of a Snapmaker slicer) aborted the
+ * application while loading; other slicers open it.
+ */
+std::optional<std::string> checked_painting_string(const std::string& text)
+{
+    std::string upper;
+    upper.reserve(text.size());
+    std::vector<int> nibbles;
+    nibbles.reserve(text.size());
+    for (auto it = text.crbegin(); it != text.crend(); ++it) {
+        const char ch = *it;
+        int dec = 0;
+        if (ch >= '0' && ch <= '9')
+            dec = ch - '0';
+        else if (ch >= 'A' && ch <= 'F')
+            dec = 10 + (ch - 'A');
+        else if (ch >= 'a' && ch <= 'f')
+            dec = 10 + (ch - 'a');
+        else
+            return std::nullopt;
+        nibbles.push_back(dec);
+    }
+    for (const char ch : text)
+        upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+
+    size_t next = 0;
+    auto read = [&]() -> std::optional<int>
+    {
+        if (next >= nibbles.size())
+            return std::nullopt;
+        return nibbles[next++];
+    };
+    // A node: split (1 + split sides children) or leaf (state, possibly in more nibbles).
+    std::function<bool(int)> node = [&](int depth) -> bool
+    {
+        if (depth > 64)
+            return false;
+        const std::optional<int> code = read();
+        if (!code)
+            return false;
+        if (const int split_sides = *code & 0b11; split_sides != 0) {
+            for (int child = 0; child <= split_sides; ++child)
+                if (!node(depth + 1))
+                    return false;
+            return true;
+        }
+        int state = *code >> 2;
+        if ((*code & 0b1100) == 0b1100) {
+            const std::optional<int> second = read();
+            if (!second)
+                return false;
+            if (*second != 0b1110) {
+                state = *second + 3;
+            } else {
+                const std::optional<int> lo = read();
+                const std::optional<int> hi = read();
+                if (!lo || !hi)
+                    return false;
+                state = (*lo | (*hi << 4)) + 17;
+            }
+        }
+        return state < static_cast<int>(Domain::TriangleSelector::TRIANGLE_STATE_TYPE_COUNT);
+    };
+    if (nibbles.empty() || !node(0))
+        return std::nullopt;
+    // TriangleSplittingData::update_used_states() reads every nibble, the ones after the tree too.
+    for (size_t i = 0; i < nibbles.size();) {
+        const int code = nibbles[i++];
+        if ((code & 0b11) != 0 || (code & 0b1100) != 0b1100)
+            continue;
+        if (i >= nibbles.size())
+            return std::nullopt;
+        if (nibbles[i++] == 0b1110) {
+            if (i + 1 >= nibbles.size())
+                return std::nullopt;
+            if ((nibbles[i] | (nibbles[i + 1] << 4)) + 17 >= static_cast<int>(Domain::TriangleSelector::TRIANGLE_STATE_TYPE_COUNT))
+                return std::nullopt;
+            i += 2;
+        }
+    }
+    return upper;
+}
+
 void paint_from_strings(
     ModelVolume& volume, const std::vector<std::string>& strings, const size_t triangle_count
 )
@@ -402,12 +491,30 @@ void paint_from_strings(
     auto& facets = volume.mm_segmentation_facets;
     facets.reserve(static_cast<int>(triangle_count));
     bool any = false;
+    size_t skipped = 0;
+    size_t completed = 0;
     for (size_t i = 0; i < strings.size() && i < triangle_count; ++i) {
         if (strings[i].empty())
             continue;
-        facets.set_triangle_from_string(static_cast<int>(i), strings[i]);
+        std::optional<std::string> checked = checked_painting_string(strings[i]);
+        // Some slicers seem to drop the leading zeros of the string, which are the last nibbles of
+        // the triangle: put them back before giving up.
+        for (std::string zeros = "0"; !checked && zeros.size() <= 3; zeros += "0") {
+            checked = checked_painting_string(zeros + strings[i]);
+            if (checked)
+                ++completed;
+        }
+        if (!checked) {
+            ++skipped; // left unpainted
+            continue;
+        }
+        facets.set_triangle_from_string(static_cast<int>(i), *checked);
         any = true;
     }
+    if (completed > 0)
+        SPDLOG_WARN("3MF painting: {} triangles of \"{}\" had a painting cut short, completed with zeros", completed, volume.name);
+    if (skipped > 0)
+        SPDLOG_WARN("3MF painting: {} triangles of \"{}\" with a damaged painting left unpainted", skipped, volume.name);
     facets.shrink_to_fit();
     if (!any)
         return;

@@ -1614,6 +1614,7 @@ std::vector<PlacedPlateInstance> place_imported_plates(
     }
 
     auto& objects = project.model().objects;
+    size_t extra_beds = 0; // beds added for objects which do not fit their plate's bed
     for (size_t p = 0; p < plates.instances.size(); ++p) {
         Domain::ConfigContainer& config_container = *container_of_plate[p];
         const auto& bed_box    = config_container.bed().contour_aabb();
@@ -1647,28 +1648,84 @@ std::vector<PlacedPlateInstance> place_imported_plates(
             box_max = box_max.cwiseMax(Vec2d(b.max.x(), b.max.y()));
         }
 
-        // Same place as on the plate of the other slicer when it fits this bed, centered otherwise.
-        Vec2d shift = Vec2d::Zero();
-        bool kept   = false;
-        if (const auto& origin = p < plates.origins.size() ? plates.origins[p] : std::nullopt) {
+        // Same place as on the plate of the other slicer; without the plate origin, centered.
+        Vec2d shift = bed_center - 0.5 * (box_min + box_max);
+        if (const auto& origin = p < plates.origins.size() ? plates.origins[p] : std::nullopt)
             shift = Vec2d(-(*origin)[0], -(*origin)[1]);
-            const Vec2d min = box_min + shift, max = box_max + shift;
-            constexpr double EPS = 0.5;
-            kept = min.x() >= bed_box.min.x() - EPS && min.y() >= bed_box.min.y() - EPS
-                && max.x() <= bed_box.max.x() + EPS && max.y() <= bed_box.max.y() + EPS;
-        }
-        if (!kept)
-            shift = bed_center - 0.5 * (box_min + box_max);
-        shift += bed_offset;
 
+        // ColorSlicer: the bed of the printer can be smaller than the plate. The objects which fit
+        // keep their place; the others go together to a new bed, keeping their places relative to
+        // each other (and their rotation: seams and other settings depend on it).
+        constexpr double EPS = 0.5;
+        auto inside = [&](const Domain::BoundingBox3d& b, const Vec2d& by)
+        {
+            return b.min.x() + by.x() >= bed_box.min.x() - EPS && b.min.y() + by.y() >= bed_box.min.y() - EPS
+                && b.max.x() + by.x() <= bed_box.max.x() + EPS && b.max.y() + by.y() <= bed_box.max.y() + EPS;
+        };
+        std::vector<Domain::ModelInstance*> overflow;
         for (Domain::ModelInstance* instance : instances) {
+            const Domain::BoundingBox3d b = Algorithms::ModelObject::instance_bounding_box(
+                *instance->get_object(), *instance
+            );
+            if (!inside(b, shift)) {
+                overflow.push_back(instance);
+                continue;
+            }
             const Domain::Vec3d offset = instance->get_offset();
-            instance->set_offset(Domain::Vec3d(offset.x() + shift.x(), offset.y() + shift.y(), offset.z()));
+            instance->set_offset(Domain::Vec3d(
+                offset.x() + shift.x() + bed_offset.x(),
+                offset.y() + shift.y() + bed_offset.y(),
+                offset.z()
+            ));
             placed.push_back(
                 {Domain::ElementRef{instance->get_object()->id().id, instance->id().id},
                  Domain::BedRef{config_container.id().id, bed.id().id}}
             );
         }
+        if (overflow.empty())
+            continue;
+
+        config_container.add_bed_instance();
+        Domain::BedInstance& extra_bed = *config_container.bed_instances().back();
+        const Vec2d extra_offset(static_cast<double>(plates.instances.size() + extra_beds++) * stride, 0.);
+        extra_bed.transformation.set_offset(Domain::Vec3d(extra_offset.x(), extra_offset.y(), 0.));
+
+        Vec2d over_min(std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+        Vec2d over_max = -over_min;
+        for (Domain::ModelInstance* instance : overflow) {
+            const Domain::BoundingBox3d b = Algorithms::ModelObject::instance_bounding_box(
+                *instance->get_object(), *instance
+            );
+            over_min = over_min.cwiseMin(Vec2d(b.min.x(), b.min.y()));
+            over_max = over_max.cwiseMax(Vec2d(b.max.x(), b.max.y()));
+        }
+        // The group as near its place as the bed allows (its place when it fits there already),
+        // centered when it is larger than the bed: arranging then sorts it out after loading.
+        Vec2d over_shift = shift;
+        const Vec2d group_size = over_max - over_min;
+        for (int axis = 0; axis < 2; ++axis) {
+            const double lo = over_min[axis] + over_shift[axis];
+            const double hi = over_max[axis] + over_shift[axis];
+            if (group_size[axis] > bed_size[axis])
+                over_shift[axis] = bed_center[axis] - 0.5 * (over_min[axis] + over_max[axis]);
+            else if (lo < bed_box.min[axis])
+                over_shift[axis] += bed_box.min[axis] - lo;
+            else if (hi > bed_box.max[axis])
+                over_shift[axis] -= hi - bed_box.max[axis];
+        }
+        for (Domain::ModelInstance* instance : overflow) {
+            const Domain::Vec3d offset = instance->get_offset();
+            instance->set_offset(Domain::Vec3d(
+                offset.x() + over_shift.x() + extra_offset.x(),
+                offset.y() + over_shift.y() + extra_offset.y(),
+                offset.z()
+            ));
+            placed.push_back(
+                {Domain::ElementRef{instance->get_object()->id().id, instance->id().id},
+                 Domain::BedRef{config_container.id().id, extra_bed.id().id}}
+            );
+        }
+        SPDLOG_INFO("Plate {}: {} objects larger than the bed moved to a new bed", p + 1, overflow.size());
     }
     return placed;
 }

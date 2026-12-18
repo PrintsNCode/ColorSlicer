@@ -262,20 +262,13 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
             m_physical_printer_interactor.printer_preset_selector().warn(text);
         }
 
-        // Print settings of a file written by another application: written over the
-        // selected print preset, so they show up as modified and can be reverted.
+        // Print settings of a file written by another application: kept apart, the presets of
+        // PrusaSlicer stay as they are. The 3MF settings dialog compares them with the preset in
+        // use and puts the ticked ones into it (reversible).
         if (!added_project.imported_print_settings().empty()) {
-            const size_t containers = std::max<size_t>(group_containers.size(), 1);
-            for (size_t g = 0; g < containers; ++g) {
-                const auto print_report = Slic3r::Biz::Format::ForeignPrint::apply(
-                    group_containers.empty() ? *added_project.config_containers().front() : *group_containers[g],
-                    added_project.imported_print_settings()
-                );
-                (void) print_report;
-            }
-            // Kept, to compare them with the presets and use them again later.
             added_project.file_print_settings() = added_project.imported_print_settings();
             added_project.imported_print_settings().clear();
+            SPDLOG_INFO("3MF print settings kept apart: {}", added_project.file_print_settings().size());
         }
 
         m_extruder_interactor.enable_used_extruders(project_id);

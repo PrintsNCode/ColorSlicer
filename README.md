@@ -33,9 +33,10 @@ When a 3MF **without PrusaSlicer's own project data** is opened:
    the new project starts on the printer variant with the most tool slots (for example *Prusa CORE One INDX*
    with 8 tools). If the file has more colors than extruders, the first colors the model uses get an extruder
    each and every other color is printed with the extruder of the nearest one.
-2. **Print settings are imported.** The settings stored in the file are translated to PrusaSlicer options and
-   written over the selected print preset. They show up as **modified** (highlighted), so you can revert any
-   of them to the preset value or keep the ones you want, exactly as in other slicers.
+2. **Print settings are imported apart.** The settings stored in the file are translated to PrusaSlicer options
+   and kept apart: the PrusaSlicer presets stay as they are. **3MF settings** in the print settings lists the
+   values of the file next to the preset in use; tick the ones you want and use them (they show up as
+   **modified**, to save or revert), or restore your preset.
 
 3. **Plates become beds.** Every plate of a BambuStudio / OrcaSlicer / Anycubic Slicer Next file
    (`<plate>` in `Metadata/model_settings.config`) becomes a bed of the printer, with its objects where they were
@@ -113,7 +114,7 @@ G-code), per-object overrides. Print settings are imported for FFF printers only
                  └─► ProjectInteractor:
                        1. pick the printer (INDX variant with most slots when > 1 color is used)
                        2. FileLoadingLogic::apply_imported_colors()   → extruder_colour + model remap
-                       3. ForeignPrint::apply()                       → modified print preset values
+                       3. Project::file_print_settings()              → 3MF settings dialog (ForeignPrint::apply_to_box)
 ```
 
 Colors cannot be mapped to extruders while loading, because only the project knows its printer. So the

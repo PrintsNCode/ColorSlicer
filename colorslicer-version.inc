@@ -4,7 +4,7 @@
 # Format: <PrusaSlicer version>-colorslicer.<n>, for example 3.0.0-beta1-colorslicer.2.
 # For a final PrusaSlicer version use <version>-stable-colorslicer.<n> (3.0.0-stable-colorslicer.1),
 # so it sorts after its alpha, beta and rc versions.
-set(COLORSLICER_VERSION "3.0.0-beta1-colorslicer.3")
+set(COLORSLICER_VERSION "3.0.0-beta1-colorslicer.4")
 # Number after "colorslicer." (3 for 3.0.0-beta1-colorslicer.3).
 string(REGEX REPLACE "^.*colorslicer\\.([0-9]+)$" "\\1" COLORSLICER_NUMBER "${COLORSLICER_VERSION}")
 # What people see: <number of the PrusaSlicer alpha/beta/rc>.<two digits of COLORSLICER_NUMBER>,

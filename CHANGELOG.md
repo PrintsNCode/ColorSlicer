@@ -3,7 +3,13 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
-## Next version (not released yet)
+## ColorSlicer 1.04 — v3.0.0-beta1-colorslicer.4 (2026-12-18)
+- Opening a 3MF with a damaged or cut short painting (seen in a Snapmaker slicer file) closed the app: cut short
+  paintings are completed, damaged ones left unpainted, and the file opens.
+- Print settings of a 3MF are no longer written over the PrusaSlicer preset: they stay apart in **3MF settings**,
+  to compare and use them.
+- Plates larger than the bed: the objects which fit keep their place; the others go to a new bed together,
+  keeping their places relative to each other.
 - Objects which fit no bed: a file whose objects are all off the beds (exported from Blender, far from the
   origin) gets them on the first bed; an object larger than the bed is scaled down after asking, 1000 times
   when it looks saved in meters ("Mr Burns" read as 79 m high).
@@ -22,6 +28,8 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
   again); "Colors synced with the printer" goes away after 8 s.
 - User presets: ColorSlicer keeps using the same data folder (`PrusaSlicer3-dev`) when PrusaSlicer moves to
   a release candidate or a final version, so updating never hides your presets.
+
+[Notes](doc/releases/v3.0.0-beta1-colorslicer.4.md)
 
 ## ColorSlicer 1.03 — v3.0.0-beta1-colorslicer.3 (2026-12-17)
 Versions now read <PrusaSlicer beta>.<release> (1.03, then 2.01 on beta2).
