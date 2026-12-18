@@ -1793,7 +1793,9 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "ColorSlicer: a material preset
     }
     const auto* petg = find_by_name(preset_interactor.material_presets().at(1).items(), "Prusament PETG");
     REQUIRE(petg != nullptr);
-    preset_interactor.select_material_preset(1, petg->id, true);
+    // Kept as a string: saving a preset below refills the lists the pointer points into.
+    const std::string petg_id = petg->id;
+    preset_interactor.select_material_preset(1, petg_id, true);
     REQUIRE(preset_interactor.selected_material_type(1) == "PETG");
     const std::string type = preset_interactor.selected_material_type(0);
     REQUIRE(type == "PLA");
@@ -1816,7 +1818,7 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "ColorSlicer: a material preset
         preset_interactor.select_material_preset(slot, user_material_id, true);
     }
     CHECK(preset_interactor.same_type_material_slots(0).empty());
-    CHECK(selected_preset.materials.at(1).id == petg->id);
+    CHECK(selected_preset.materials.at(1).id == petg_id);
 
     // The PETG of slot 1 is not offered to the PLA slots.
     CHECK(preset_interactor.same_type_material_slots(1).empty());
