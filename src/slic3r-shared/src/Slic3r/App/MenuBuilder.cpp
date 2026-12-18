@@ -211,7 +211,12 @@ std::string MenuBuilder::item_name_translated(UniversalMenuItemName menu_item_na
                 case MenuItemName::MirrorVolumeZ:
                     return Biz::_u8L("Along Z axis");
                 case MenuItemName::ScaleToPrintVolume:
+                case MenuItemName::ScaleMultiObjectsToPrintVolume:
                     return Biz::_u8L("Scale to print volume");
+                case MenuItemName::MoveObjectToBed:
+                case MenuItemName::MoveMultiObjectsToBed:
+                    // TRN ColorSlicer context menu of objects: asks for a bed and puts the selected objects on it.
+                    return Biz::_u8L("Move to bed") + "...";
                 case MenuItemName::FixMultiObjectWithRepairAlgorithm:
                 case MenuItemName::FixObjectWithRepairAlgorithm:
                 case MenuItemName::FixVolumeWithRepairAlgorithm:

@@ -115,6 +115,7 @@ enum class MenuItemName
     MirrorObjectY,
     MirrorObjectZ,
     ScaleToPrintVolume,
+    MoveObjectToBed, // ColorSlicer
     FixObjectWithRepairAlgorithm,
     AddVolume,
     SolidPartVolume,
@@ -168,6 +169,8 @@ enum class MenuItemName
     MirrorMultiObjectsZ,
     FixMultiObjectWithRepairAlgorithm,
     PrintableMultiObjects,
+    MoveMultiObjectsToBed,           // ColorSlicer
+    ScaleMultiObjectsToPrintVolume,  // ColorSlicer
 
     SvgOrTextContextMenu,
     EditSvgOrText,

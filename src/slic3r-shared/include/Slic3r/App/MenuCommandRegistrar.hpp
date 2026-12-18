@@ -110,6 +110,10 @@ private:
      * a selection that stood on the bed is put back on it, and an undo snapshot is taken.
      */
     void mirror_selection(Domain::Axis axis);
+    /// ColorSlicer: object menu items which put the selection on a bed.
+    bool can_move_selection_to_bed();
+    void move_selection_to_bed();
+    void scale_selection_to_print_volume();
 
     Platform::AbstractRenderModule& m_render_module;
     MenuManager& m_menu_manager;

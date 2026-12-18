@@ -1,4 +1,6 @@
 #include "Slic3r/App/MenuCommandRegistrar.hpp"
+#include "Slic3r/Biz/FitToBed.hpp"
+#include "Slic3r/Biz/IMessageDialogProvider.hpp"
 
 #include "Slic3r/Directories.hpp"
 #include "Slic3r/App/MenuManager.hpp"
@@ -458,6 +460,12 @@ void MenuCommandRegistrar::register_object_menu_commands()
         )
         .append_item_from_command(MenuItemName::DeleteSelectedObject, CommandName::DeleteSelected)
         .append_item_from_command(MenuItemName::RenameObject, CommandName::RenameSelected)
+        .append_item(
+            MenuItemName::MoveObjectToBed,
+            "move-to-bed",
+            [this]() { move_selection_to_bed(); },
+            UIItemCommandExtraOpts{.enabled = [this]() { return can_move_selection_to_bed(); }}
+        )
         .append_separator()
         .append_item(
             MenuItemName::SetNumberOfInstances,
@@ -621,8 +629,8 @@ void MenuCommandRegistrar::register_object_menu_commands()
         .append_item(
             MenuItemName::ScaleToPrintVolume,
             "scale-to-print-volume",
-            []() {},
-            UIItemCommandExtraOpts{.todo = true}
+            [this]() { scale_selection_to_print_volume(); },
+            UIItemCommandExtraOpts{.enabled = [this]() { return can_move_selection_to_bed(); }}
         )
 #if SLIC3R_ENABLE_WIN10_MESH_REPAIR
         .append_item(
@@ -1119,6 +1127,7 @@ void MenuCommandRegistrar::register_multi_object_menu_commands()
             MenuItemName::DeleteSelectedMultiObjects,
             CommandName::DeleteSelected
         )
+        .append_item_from_command(MenuItemName::MoveMultiObjectsToBed, "move-to-bed")
         .append_separator()
         .append_item_from_command(
             MenuItemName::SetMultiObjectsNumberOfInstances,
@@ -1155,8 +1164,81 @@ void MenuCommandRegistrar::register_multi_object_menu_commands()
         .append_item_from_command(MenuItemName::MirrorMultiObjectsY, CommandName::MirrorY)
         .append_item_from_command(MenuItemName::MirrorMultiObjectsZ, CommandName::MirrorZ)
         .pop_path_level()
+        .append_item_from_command(MenuItemName::ScaleMultiObjectsToPrintVolume, "scale-to-print-volume")
         .append_separator()
         .append_item_from_command(MenuItemName::PrintableMultiObjects, CommandName::SetAsPrintable);
+}
+
+bool MenuCommandRegistrar::can_move_selection_to_bed()
+{
+    return !Biz::FitToBed::selected_instances(m_project_interactor).empty();
+}
+
+void MenuCommandRegistrar::move_selection_to_bed()
+{
+    const Domain::ElementRefs instances = Biz::FitToBed::selected_instances(m_project_interactor);
+    const auto choices = Biz::FitToBed::bed_choices(m_project_interactor.selected_project());
+    Biz::IMessageDialogProvider* dialogs = m_project_interactor.dialog_provider();
+    if (instances.empty() || choices.empty() || dialogs == nullptr) {
+        return;
+    }
+    std::vector<std::string> names;
+    int selection = 0;
+    const Domain::BedRef current = m_project_interactor.scene_interactor().bed_selection().last_selected_bed();
+    for (size_t i = 0; i < choices.size(); ++i) {
+        names.push_back(choices[i].first);
+        if (choices[i].second == current) {
+            selection = static_cast<int>(i);
+        }
+    }
+    dialogs->show_choice_dialog(
+        // TRN ColorSlicer: title of the dialog which asks for the bed to move objects to.
+        Biz::_u8L("Move to bed"),
+        // TRN ColorSlicer.
+        Biz::_u8L("Bed for the selected objects:"),
+        names,
+        selection,
+        [this, instances, choices, dialogs](std::optional<int> picked)
+        {
+            if (!picked.has_value() || *picked < 0 || static_cast<size_t>(*picked) >= choices.size()) {
+                return;
+            }
+            Biz::FitToBed::move_instances_to_bed(
+                m_project_interactor,
+                instances,
+                choices[static_cast<size_t>(*picked)].second,
+                dialogs
+            );
+        }
+    );
+}
+
+void MenuCommandRegistrar::scale_selection_to_print_volume()
+{
+    const Domain::ElementRefs instances = Biz::FitToBed::selected_instances(m_project_interactor);
+    if (instances.empty()) {
+        return;
+    }
+    // On the bed the objects are on, else on the selected bed.
+    Domain::BedRef bed = m_project_interactor.scene_interactor().bed_selection().last_selected_bed();
+    const Domain::Project& project = m_project_interactor.selected_project();
+    for (const auto& config_container : project.config_containers()) {
+        for (const auto& bed_instance : config_container->bed_instances()) {
+            for (const Domain::ModelInstance* instance : bed_instance->model_instances) {
+                if (instance->id().id == instances.front().instance_id) {
+                    bed = {config_container->id().id, bed_instance->id().id};
+                }
+            }
+        }
+    }
+    Biz::FitToBed::move_instances_to_bed(
+        m_project_interactor,
+        instances,
+        bed,
+        nullptr,
+        Biz::UndoSnapshotType::Arrange,
+        true
+    );
 }
 
 void MenuCommandRegistrar::mirror_selection(const Domain::Axis axis)

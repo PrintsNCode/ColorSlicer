@@ -498,7 +498,10 @@ void ScaleWidget::apply_relative_scale(const Domain::Vec3d& scale_by)
         get_scale_matrix(bounding_box.rotation, bounding_box.center, scale_by)
     };
 
-    if (std::abs(transormation.determinant()) < 1e-6) {
+    // ColorSlicer: PrusaSlicer refused any scale whose matrix determinant was below 1e-6, so a
+    // uniform scale below 1 % (a model loaded 1000 times too large, 0.1 %) was ignored and the
+    // field went back to the old value. Only a degenerate (flat) scale is refused now.
+    if (scale_by.minCoeff() < 1e-6 || std::abs(transormation.determinant()) < 1e-18) {
         return;
     }
 

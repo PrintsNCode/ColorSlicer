@@ -177,6 +177,9 @@ Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor:
 - **Delete user print presets** with the trash button next to the print preset (same removal as the *Remove preset* button of the print settings).
 - Collapsible **Extruder print presets** list, and collapsible **Filaments** list.
 - **Keep all** next to *Discard all*; tools with the same settings are saved as one tool print preset.
+- Objects on no bed are put on the first bed when a file is opened, objects larger than the bed are scaled
+  down after asking (1000 times for files in meters); **Move to bed...** and **Scale to print volume** in the
+  object menu.
 - Filament profiles: **Mine** filter (your saved filament presets), trash button on them, and **Apply to all PLA**
   (or the type of the selected filament) to put it on every extruder with the same filament type.
 - Complete Spanish translation (`resources/localization/es`).

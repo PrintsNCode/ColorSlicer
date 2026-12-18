@@ -1208,6 +1208,8 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/Biz/ArrangeInteractor.hpp
         src/Slic3r/Biz/ArrangeInteractor.cpp
+        include/Slic3r/Biz/FitToBed.hpp
+        src/Slic3r/Biz/FitToBed.cpp
         include/Slic3r/Biz/ClipboardInteractor.hpp
         src/Slic3r/Biz/ClipboardInteractor.cpp
         include/Slic3r/Biz/ExtruderInteractor.hpp
@@ -1846,6 +1848,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/ExtruderInteractorTests.cpp
             test/Slic3r/Biz/VolumeReloadLogicTests.cpp
             test/Slic3r/Biz/FileLoadingLogicTests.cpp
+            test/Slic3r/Biz/FitToBedTests.cpp
 
             test/Slic3r/Biz/Utils/PathComponentTests.cpp
             test/Slic3r/Biz/Utils/LocalPathTests.cpp

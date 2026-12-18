@@ -3,6 +3,15 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
+## Next version (not released yet)
+- Objects which fit no bed: a file whose objects are all off the beds (exported from Blender, far from the
+  origin) gets them on the first bed; an object larger than the bed is scaled down after asking, 1000 times
+  when it looks saved in meters ("Mr Burns" read as 79 m high).
+- Object menu: **Move to bed...** (asks for the bed, also between printer groups) and **Scale to print
+  volume** (was not implemented in PrusaSlicer 3).
+- Scale field: a scale below 1 % (0.1 % for a model 1000 times too large) was ignored and the field went
+  back to the old value (PrusaSlicer 3.0.0-beta1 bug).
+
 ## ColorSlicer 1.03 — v3.0.0-beta1-colorslicer.3 (2026-12-17)
 Versions now read <PrusaSlicer beta>.<release> (1.03, then 2.01 on beta2).
 Tools with the same settings are saved as one tool print preset (unticked identical tools follow the saved one);

@@ -19,6 +19,7 @@
 #include "Slic3r/Biz/UserAccount/ConnectUtils.hpp"
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/FileLoadingLogic.hpp"
+#include "Slic3r/Biz/FitToBed.hpp"
 #include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
 #include "Slic3r/Biz/MainThreadDialogProvider.hpp"
 #include "Slic3r/Biz/Scene/BedFactory.hpp"
@@ -313,6 +314,23 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         this->do_select_config_container(added_project.config_containers().front()->id().id);
 
         m_scene_interactor.prepare_added_project(project_id);
+
+        // ColorSlicer: a file whose objects are on no bed (exported from Blender and similar,
+        // far from the origin or in meters) gets them on the first bed, scaled down after
+        // asking when they are larger than it. Files with some object on a bed keep their layout.
+        if (selected_project_id() == project_id) {
+            const Domain::ElementRefs off_bed =
+                FitToBed::instances_when_none_on_bed(*this, project_id);
+            if (!off_bed.empty()) {
+                SPDLOG_INFO("Loaded project: {} instances on no bed, moved to the first bed", off_bed.size());
+                FitToBed::move_instances_to_bed(
+                    *this,
+                    off_bed,
+                    {config_container.id().id, config_container.bed_instances().front()->id().id},
+                    m_dialog_provider
+                );
+            }
+        }
 
         if (project_file_path.has_value()) {
             this->set_project_dir(project_id, project_file_path.value());
@@ -1906,12 +1924,24 @@ std::string ProjectInteractor::import_models_into_selected_project(
             set_project_dir(project_id, first_path);
         }
 
-        arrange_interactor().arrange_added_instances(
-            project_id,
-            import_result.instances,
-            bed,
-            UndoSnapshotType::AddObject
-        );
+        // ColorSlicer: as arrange_added_instances(), but an object larger than the bed (a file
+        // in meters) is scaled down after asking, so it ends on the bed.
+        if (selected_project_id() == project_id) {
+            FitToBed::move_instances_to_bed(
+                *this,
+                import_result.instances,
+                bed,
+                m_dialog_provider,
+                UndoSnapshotType::AddObject
+            );
+        } else {
+            arrange_interactor().arrange_added_instances(
+                project_id,
+                import_result.instances,
+                bed,
+                UndoSnapshotType::AddObject
+            );
+        }
 
         if (import_result.geometry_only_3mf) {
             invoke_listeners<IProjectsChangedListener>([](IProjectsChangedListener* l) {
