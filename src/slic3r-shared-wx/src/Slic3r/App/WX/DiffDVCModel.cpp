@@ -86,7 +86,9 @@ std::string ModelNode::orange()
 wxBitmapOrIcon ModelNode::get_bitmap(const std::string& color)
 {
     wxBitmap bmp = get_solid_bmp_bundle(64, 16, color)->GetBitmapFor(m_parent_win);
-    if (!m_toggle)
+    // ColorSlicer: an invalid bitmap cannot be greyed (wxWidgets asserts, e.g. unticking in
+    // Compare presets).
+    if (!m_toggle && bmp.IsOk())
         bmp = bmp.ConvertToDisabled();
 #ifdef __linux__
     wxIcon icon;
@@ -224,7 +226,7 @@ void ModelNode::UpdateIcons()
         return;
 
     wxBitmap bmp = get_bmp_bundle(m_icon_name)->GetBitmapFor(m_parent_win);
-    if (!m_toggle)
+    if (!m_toggle && bmp.IsOk())
         bmp = bmp.ConvertToDisabled();
 
 #ifdef __linux__
