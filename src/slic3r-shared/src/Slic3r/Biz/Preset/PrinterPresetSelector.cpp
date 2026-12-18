@@ -25,6 +25,13 @@ void PrinterPresetSelector::warn(const std::string& msg)
     });
 }
 
+void PrinterPresetSelector::inform(const std::string& msg)
+{
+    this->invoke_listeners<IPrinterPresetSelectorListener>([&msg](auto* listener) {
+        listener->on_printer_preset_selection_info(msg);
+    });
+}
+
 PreferredMaterialTypes PrinterPresetSelector::connect_material_types(
     const nlohmann::json& printer_json,
     size_t slot_count

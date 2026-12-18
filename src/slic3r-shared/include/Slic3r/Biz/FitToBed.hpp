@@ -84,6 +84,22 @@ void move_instances_to_bed(
     bool fit_without_asking        = false
 );
 
+/**
+ * @brief After loading the selected project @p project_id: puts the instances which are on no
+ * bed back on a bed, each on @p bed_of_instance (the bed made for its plate) when it has one,
+ * else on @p default_bed; arranging adds beds when they do not fit. With @p always false
+ * (a project without plates of another slicer) it does so only when no instance is on a bed,
+ * so a layout made in PrusaSlicer is kept.
+ */
+void put_loaded_instances_on_beds(
+    ProjectInteractor& project_interactor,
+    Domain::SelectionId project_id,
+    const std::vector<std::pair<Domain::ElementRef, Domain::BedRef>>& bed_of_instance,
+    const Domain::BedRef& default_bed,
+    bool always,
+    IMessageDialogProvider* dialog_provider
+);
+
 /// @brief Instances of @p project which fit no bed of it, empty when some instance is on a bed.
 Domain::ElementRefs instances_when_none_on_bed(ProjectInteractor& project_interactor, Domain::SelectionId project_id);
 

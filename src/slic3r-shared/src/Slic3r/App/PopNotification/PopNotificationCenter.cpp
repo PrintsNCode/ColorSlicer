@@ -1,5 +1,6 @@
 #include "Slic3r/App/PopNotification/PopNotificationCenter.hpp"
 #include "Slic3r/App/AppServices.hpp"
+#include "Slic3r/App/AppConfigInteractor.hpp"
 #include "Slic3r/App/Platform/IFileExplorerHandler.hpp"
 #include "Slic3r/Biz/FileDownloader/FileDownloaderJob.hpp"
 #include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
@@ -667,7 +668,13 @@ void PopNotificationCenter::on_status_cache_errors_changed(const Domain::Slicing
     )};
     const std::string header{m_project_interactor.get_project_name(slicing_id.project_id)};
     const Domain::Project& project{m_project_interactor.workbench().project(slicing_id.project_id)};
+    // ColorSlicer: hidden by "Don't show again" (Preferences shows it again).
+    const bool show_disabled_extruder_error =
+        AppServices::instance().app_config_interactor().get<bool>("show_disabled_extruder_error");
     for (const Error& error : errors) {
+        if (error.code == ErrorCode::InvalidExtruders && !show_disabled_extruder_error) {
+            continue;
+        }
         std::vector<PopNotificationButtonData> buttons;
         if (error.code == ErrorCode::InvalidExtruders && m_edit_extruders_fn) {
             if (const auto
@@ -694,6 +701,21 @@ void PopNotificationCenter::on_status_cache_errors_changed(const Domain::Slicing
                  return true;
              }}
         );
+        if (error.code == ErrorCode::InvalidExtruders) {
+            buttons.push_back(
+                // TRN ColorSlicer button of the error about a switched off extruder. It can be shown
+                // again in Preferences.
+                {_u8L("Don't show again"),
+                 []()
+                 {
+                     AppServices::instance().app_config_interactor().set<bool>(
+                         "show_disabled_extruder_error",
+                         false
+                     );
+                     return true;
+                 }}
+            );
+        }
 
         m_notification_list.upsert_notification(
             PopNotificationData{
@@ -1621,6 +1643,21 @@ void PopNotificationCenter::on_printer_preset_selection_warning(const std::strin
                 _u8L("Printer profile"),
                 msg
             }
+        },
+        never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_printer_preset_selection_info(const std::string& msg)
+{
+    // ColorSlicer: "Colors synced with the printer", gone after a few seconds.
+    m_notification_list.close_notifications_of_type(PopNotificationType::PrinterPresetMismatch);
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::PrinterPresetMismatch,
+            PopNotificationLevel::Regular,
+            8s,
+            PopNotificationLayoutHeaderText{_u8L("Printer profile"), msg}
         },
         never_equal_matcher
     );

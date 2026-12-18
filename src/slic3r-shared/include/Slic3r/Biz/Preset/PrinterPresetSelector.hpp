@@ -33,6 +33,8 @@ public:
     void warn_material_mismatches(const PreferredMaterialTypes& material_types);
 
     void warn(const std::string& msg);
+    /// ColorSlicer: as warn() for a message which needs nothing from the user.
+    void inform(const std::string& msg);
 
 private:
     void warn_mismatches(const std::vector<std::string>& mismatches);

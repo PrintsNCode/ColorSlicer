@@ -1593,22 +1593,23 @@ void apply_imported_colors_by_group(
     }
 }
 
-void place_imported_plates(
+std::vector<PlacedPlateInstance> place_imported_plates(
     Domain::Project& project,
     const std::vector<Domain::ConfigContainer*>& container_of_plate
 )
 {
+    std::vector<PlacedPlateInstance> placed;
     if (!project.imported_plates().has_value())
-        return;
+        return placed;
     const Domain::ImportedPlates plates = std::move(*project.imported_plates());
     project.imported_plates().reset();
     if (plates.instances.empty() || container_of_plate.size() != plates.instances.size())
-        return;
+        return placed;
     // Only fresh printer groups with their single bed: never rearrange beds the user already has.
     std::map<Domain::ConfigContainer*, size_t> beds_used;
     for (Domain::ConfigContainer* container : container_of_plate) {
         if (container == nullptr || container->bed_instances().size() != 1)
-            return;
+            return placed;
         beds_used[container] = 0;
     }
 
@@ -1663,8 +1664,13 @@ void place_imported_plates(
         for (Domain::ModelInstance* instance : instances) {
             const Domain::Vec3d offset = instance->get_offset();
             instance->set_offset(Domain::Vec3d(offset.x() + shift.x(), offset.y() + shift.y(), offset.z()));
+            placed.push_back(
+                {Domain::ElementRef{instance->get_object()->id().id, instance->id().id},
+                 Domain::BedRef{config_container.id().id, bed.id().id}}
+            );
         }
     }
+    return placed;
 }
 
 std::vector<std::string> apply_imported_colors_to_loaded(

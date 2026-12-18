@@ -254,9 +254,12 @@ std::string versioned_datadir_name()
     bool is_beta = semver.prerelease() && std::string{semver.prerelease()}.find("beta") != std::string::npos;
 
     auto datadir_name = std::string(::Slic3r::APP_NAME) + std::to_string(semver.maj());
-    if (is_alpha || is_beta) {
-        datadir_name += "-dev";
-    }
+    // ColorSlicer: always the folder of the alpha and beta versions, where the presets of the
+    // users are since the first ColorSlicer. A release candidate or final PrusaSlicer would
+    // switch to another folder and the user presets would seem lost after updating.
+    (void) is_alpha;
+    (void) is_beta;
+    datadir_name += "-dev";
 
     return datadir_name;
 }

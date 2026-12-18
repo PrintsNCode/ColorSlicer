@@ -186,6 +186,23 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
     def->init_fn      = []() { return Domain::ConfigValue(false); };
 
+    // ColorSlicer: the extruders of a multi-tool printer are switched on by syncing them with the
+    // printer, so a setting using one of them is common and the error can be hidden.
+    def               = defs.add("show_disabled_extruder_error", typeid(bool));
+    def->location     = Domain::AppConfigLocation{};
+    def->gui_type     = GUIType::checkbox;
+    // TRN ColorSlicer: label of a Preferences checkbox.
+    def->label        = L("Warn about settings using a switched off extruder");
+    // TRN ColorSlicer: tooltip of the "Warn about settings using a switched off extruder" checkbox.
+    def->tooltip      = L(
+        "Shows the error when an object or a setting (such as the support material extruder) uses "
+        "an extruder which is switched off. Syncing the colors with the printer switches on the "
+        "extruders which have filament."
+    );
+    def->category     = Domain::ConfigItemDef::Category::AppConfig_General;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
+    def->init_fn      = []() { return Domain::ConfigValue(true); };
+
     def               = defs.add("mouse_3d_translation_speed", typeid(double));
     def->location     = Domain::AppConfigLocation{};
     def->gui_type     = GUIType::textfield;

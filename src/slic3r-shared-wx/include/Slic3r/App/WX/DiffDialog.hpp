@@ -5,7 +5,13 @@
 
 #include <wx/dialog.h>
 
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 class wxStaticText;
+class wxButton;
 
 namespace Slic3r::Biz::Preset {
 class PresetInteractor;
@@ -63,6 +69,8 @@ private:
 
     void create_tree();
     void compare();
+    /// ColorSlicer: puts the ticked values of @p location into the presets in use.
+    void copy_to_current(Diff::Location location);
 
     void update_tree();
 
@@ -89,6 +97,39 @@ private:
 
     using DiffsPerKind = std::map<PresetKind, std::vector<std::string>>;
     DiffsPerKind m_diffs_per_kind;
+
+    // ColorSlicer: config boxes compared per kind (left, right) and their tools, for copying.
+    std::map<PresetKind, std::pair<const Domain::ConfigBox*, const Domain::ConfigBox*>> m_boxes_per_kind;
+    size_t m_tool_left{0};
+    size_t m_tool_right{0};
+    wxButton* m_copy_left_button{nullptr};
+    wxButton* m_copy_right_button{nullptr};
+};
+
+/**
+ * ColorSlicer: the print settings of the 3MF file the project was opened from, next to the print
+ * preset in use. Ticked values of the file can be put into the preset (experimental), and the
+ * values of the preset brought back.
+ */
+class FileSettingsDialog : public wxDialog
+{
+public:
+    FileSettingsDialog(
+        Biz::Preset::PresetInteractor& preset_interactor,
+        const std::vector<std::pair<std::string, std::string>>& file_settings
+    );
+
+private:
+    void update_tree();
+    void use_file_values();
+    void restore_preset_values();
+
+    Biz::Preset::PresetInteractor& m_preset_interactor;
+    std::vector<std::pair<std::string, std::string>> m_file_settings;
+    /// The print config box in use with the values of the file.
+    std::unique_ptr<Domain::ConfigBox> m_file_box;
+    DiffViewCtrl* m_tree{nullptr};
+    wxStaticText* m_info_line{nullptr};
 };
 
 } // namespace Slic3r::App::WX

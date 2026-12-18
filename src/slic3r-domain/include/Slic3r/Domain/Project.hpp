@@ -218,6 +218,19 @@ public:
         return m_imported_print_settings;
     }
 
+    /**
+     * ColorSlicer: print settings of the foreign file the project was opened from, kept to
+     * compare them with the presets and use them again. Not saved.
+     */
+    std::vector<std::pair<std::string, std::string>>& file_print_settings()
+    {
+        return m_file_print_settings;
+    }
+    const std::vector<std::pair<std::string, std::string>>& file_print_settings() const
+    {
+        return m_file_print_settings;
+    }
+
 private:
     ProjectMetadata m_metadata;
     std::string m_file_name; ///< Used when saving project, can be changed
@@ -231,6 +244,7 @@ private:
     std::optional<ImportedColors> m_imported_colors;
     std::optional<ImportedPlates> m_imported_plates;
     std::vector<std::pair<std::string, std::string>> m_imported_print_settings;
+    std::vector<std::pair<std::string, std::string>> m_file_print_settings;
 };
 
 } // namespace Slic3r::Domain

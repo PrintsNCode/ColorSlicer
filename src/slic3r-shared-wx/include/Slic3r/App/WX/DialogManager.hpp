@@ -93,6 +93,10 @@ public:
         const std::string& text,
         const std::vector<std::string>& values
     ) override;
+    void show_file_settings_dialog(
+        Slic3r::Biz::Preset::PresetInteractor& preset_interactor,
+        const std::vector<std::pair<std::string, std::string>>& file_settings
+    ) override;
     void show_diff_dialog(
         const Slic3r::Biz::Preset::PresetInteractor& preset_interactor,
         std::optional<Domain::Preset::PresetKind> kind = std::nullopt

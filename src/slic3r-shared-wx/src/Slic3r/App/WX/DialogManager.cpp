@@ -475,6 +475,14 @@ std::string DialogManager::show_combo_dialog(
     return {};
 }
 
+void DialogManager::show_file_settings_dialog(
+    Slic3r::Biz::Preset::PresetInteractor& preset_interactor,
+    const std::vector<std::pair<std::string, std::string>>& file_settings
+)
+{
+    FileSettingsDialog(preset_interactor, file_settings).ShowModal();
+}
+
 void DialogManager::show_diff_dialog(const Slic3r::Biz::Preset::PresetInteractor& preset_interactor, std::optional<Domain::Preset::PresetKind> kind)
 {
     DiffDialog(preset_interactor, kind).ShowModal();

@@ -245,6 +245,48 @@ Domain::ElementRefs instances_when_none_on_bed(
     return refs;
 }
 
+void put_loaded_instances_on_beds(
+    ProjectInteractor& project_interactor,
+    Domain::SelectionId project_id,
+    const std::vector<std::pair<Domain::ElementRef, Domain::BedRef>>& bed_of_instance,
+    const Domain::BedRef& default_bed,
+    bool always,
+    IMessageDialogProvider* dialog_provider
+)
+{
+    if (project_interactor.selected_project_id() != project_id) {
+        return;
+    }
+    const Domain::ModelInstanceList& unplaced =
+        project_interactor.scene_interactor().unplaced_model_instances(project_id);
+    if (unplaced.empty()
+        || (!always && instances_when_none_on_bed(project_interactor, project_id).empty()))
+    {
+        return;
+    }
+    std::vector<std::pair<Domain::BedRef, Domain::ElementRefs>> groups;
+    for (const Domain::ModelInstance* instance : unplaced) {
+        const Domain::ElementRef ref{instance->get_object()->id().id, instance->id().id};
+        Domain::BedRef bed = default_bed;
+        for (const auto& [placed, plate_bed] : bed_of_instance) {
+            if (placed.object_id == ref.object_id && placed.instance_id == ref.instance_id) {
+                bed = plate_bed;
+                break;
+            }
+        }
+        auto group = std::ranges::find_if(groups, [&](const auto& g) { return g.first == bed; });
+        if (group == groups.end()) {
+            groups.emplace_back(bed, Domain::ElementRefs{});
+            group = std::prev(groups.end());
+        }
+        group->second.push_back(ref);
+    }
+    SPDLOG_INFO("Loaded project: {} instances on no bed, put on {} beds", unplaced.size(), groups.size());
+    for (const auto& [bed, refs] : groups) {
+        move_instances_to_bed(project_interactor, refs, bed, dialog_provider);
+    }
+}
+
 std::vector<std::pair<std::string, Domain::BedRef>> bed_choices(const Domain::Project& project)
 {
     std::vector<std::pair<std::string, Domain::BedRef>> choices;

@@ -596,7 +596,12 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     }
     // Ctrl+Z brings back the colors of the project and its painting.
     m_project_interactor.undo_provider().take_snapshot(UndoSnapshotType::EditExtruders);
-    m_printer_preset_selector.warn(text);
+    // Nothing to do for the user unless filaments have to be loaded: a short message then.
+    if (load_list.empty()) {
+        m_printer_preset_selector.inform(text);
+    } else {
+        m_printer_preset_selector.warn(text);
+    }
     SPDLOG_INFO("Connect color sync: {}", text);
     return true;
 }

@@ -213,7 +213,16 @@ std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_co
  * becomes a bed of @p config_container, with its objects where they were on the plate (centered on
  * the bed when they do not fit). Does nothing when the printer group already has more than one bed.
  */
-void place_imported_plates(
+/// ColorSlicer: an instance of a plate with the bed made for the plate.
+struct PlacedPlateInstance
+{
+    Domain::ElementRef instance;
+    Domain::BedRef bed;
+};
+
+/// @return Every instance of a plate with its bed, so instances which end off the bed (the
+/// plate is larger than the bed) can be put back on it.
+std::vector<PlacedPlateInstance> place_imported_plates(
     Domain::Project& project,
     const std::vector<Domain::ConfigContainer*>& container_of_plate
 );

@@ -273,6 +273,8 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
                 );
                 (void) print_report;
             }
+            // Kept, to compare them with the presets and use them again later.
+            added_project.file_print_settings() = added_project.imported_print_settings();
             added_project.imported_print_settings().clear();
         }
 
@@ -291,7 +293,9 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         }
 
         // ColorSlicer: every plate of a file written by another slicer becomes a bed, with its objects.
-        if (added_project.imported_plates().has_value()) {
+        std::vector<std::pair<Domain::ElementRef, Domain::BedRef>> bed_of_plate_instance;
+        const bool had_plates = added_project.imported_plates().has_value();
+        if (had_plates) {
             std::vector<ConfigContainer*> container_of_plate(
                 added_project.imported_plates()->instances.size(),
                 added_project.config_containers().front().get()
@@ -301,7 +305,11 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
                     container_of_plate[p] = group_containers[std::min(group_of_plate[p], group_containers.size() - 1)];
                 }
             }
-            FileLoadingLogic::place_imported_plates(added_project, container_of_plate);
+            for (const auto& placed :
+                 FileLoadingLogic::place_imported_plates(added_project, container_of_plate))
+            {
+                bed_of_plate_instance.emplace_back(placed.instance, placed.bed);
+            }
         }
 
         // Ensure bed selection is valid for the config container.
@@ -315,22 +323,19 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
 
         m_scene_interactor.prepare_added_project(project_id);
 
-        // ColorSlicer: a file whose objects are on no bed (exported from Blender and similar,
-        // far from the origin or in meters) gets them on the first bed, scaled down after
-        // asking when they are larger than it. Files with some object on a bed keep their layout.
-        if (selected_project_id() == project_id) {
-            const Domain::ElementRefs off_bed =
-                FitToBed::instances_when_none_on_bed(*this, project_id);
-            if (!off_bed.empty()) {
-                SPDLOG_INFO("Loaded project: {} instances on no bed, moved to the first bed", off_bed.size());
-                FitToBed::move_instances_to_bed(
-                    *this,
-                    off_bed,
-                    {config_container.id().id, config_container.bed_instances().front()->id().id},
-                    m_dialog_provider
-                );
-            }
-        }
+        // ColorSlicer: objects left on no bed go back on one: an object of a plate of another
+        // slicer on the bed of its plate (the plate was larger than the bed), others on the first
+        // bed (objects off the plates, Blender exports far from the origin); larger than the bed
+        // they are scaled down after asking. A PrusaSlicer project with some object on a bed
+        // keeps its layout.
+        FitToBed::put_loaded_instances_on_beds(
+            *this,
+            project_id,
+            bed_of_plate_instance,
+            {config_container.id().id, config_container.bed_instances().front()->id().id},
+            had_plates,
+            m_dialog_provider
+        );
 
         if (project_file_path.has_value()) {
             this->set_project_dir(project_id, project_file_path.value());

@@ -180,6 +180,11 @@ Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor:
 - Objects on no bed are put on the first bed when a file is opened, objects larger than the bed are scaled
   down after asking (1000 times for files in meters); **Move to bed...** and **Scale to print volume** in the
   object menu.
+- **3MF settings** (print settings dialog): print settings of the opened 3MF next to the preset in use, to
+  use the ticked ones or restore the preset; **Compare presets** copies ticked values to your presets.
+- Your presets live in the data folder (`~/Library/Application Support/PrusaSlicer3-dev` on macOS,
+  `%APPDATA%\PrusaSlicer3-dev` on Windows), shared with PrusaSlicer 3 beta; updating ColorSlicer never
+  touches it.
 - Filament profiles: **Mine** filter (your saved filament presets), trash button on them, and **Apply to all PLA**
   (or the type of the selected filament) to put it on every extruder with the same filament type.
 - Complete Spanish translation (`resources/localization/es`).

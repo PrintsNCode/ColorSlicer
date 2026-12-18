@@ -102,6 +102,19 @@ public:
         std::optional<Domain::Preset::PresetKind> kind = std::nullopt
     ) = 0;
 
+    /**
+     * @brief ColorSlicer: the print settings of the opened 3MF file next to the print preset in
+     * use, to copy them into it or restore the preset values.
+     */
+    virtual void show_file_settings_dialog(
+        Slic3r::Biz::Preset::PresetInteractor& preset_interactor,
+        const std::vector<std::pair<std::string, std::string>>& file_settings
+    )
+    {
+        (void) preset_interactor;
+        (void) file_settings;
+    }
+
     virtual std::string show_ramming_dialog(const std::string& ramming_parameters) = 0;
 
     virtual std::optional<WipingDialogResult> show_wiping_dialog(

@@ -130,6 +130,7 @@ public:
     // Connect Message Hander
     void on_connect_handler_error(const std::string& msg) override;
     void on_printer_preset_selection_warning(const std::string& msg) override;
+    void on_printer_preset_selection_info(const std::string& msg) override;
     void on_extruders_disabled(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id,

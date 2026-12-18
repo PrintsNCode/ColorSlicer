@@ -135,6 +135,7 @@ private:
     Yoga::LayoutButton* m_revert_button{nullptr};
     Yoga::LayoutButton* m_save_button{nullptr};
     Yoga::LayoutButton* m_remove_button{nullptr};
+    Yoga::LayoutButton* m_file_settings_button{nullptr};
     PageListView* m_category_page_list_view{nullptr};
     Yoga::Text* m_extruders_label{nullptr};
     PageListView* m_extruder_page_list_view{nullptr};

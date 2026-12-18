@@ -15,6 +15,7 @@ Project::Project(const Project& project) :
     m_imported_colors(project.m_imported_colors),
     m_imported_plates(project.m_imported_plates)
     , m_imported_print_settings(project.m_imported_print_settings)
+    , m_file_print_settings(project.m_file_print_settings)
 {
     // Preserve IDs
     m_model.reset(Model::new_copy(project.model()));

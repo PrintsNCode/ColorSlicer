@@ -25,7 +25,10 @@ void PopNotificationObservableList::upsert_notification(
             }
         );
     } else {
+        // Keep the timer of the notification, so reset_notification_timeout() cancels it.
+        const auto timer_id{(*it)->timer_id};
         **it = data;
+        (*it)->timer_id = timer_id;
         const std::size_t index{
             static_cast<std::size_t>(std::distance(m_notifications.begin(), it))
         };

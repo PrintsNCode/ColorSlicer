@@ -11,6 +11,17 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
   volume** (was not implemented in PrusaSlicer 3).
 - Scale field: a scale below 1 % (0.1 % for a model 1000 times too large) was ignored and the field went
   back to the old value (PrusaSlicer 3.0.0-beta1 bug).
+- 3MF files with several plates: an object which ends off its bed (the plate of the other slicer is larger
+  than the bed, or the object is on no plate) goes back on the bed of its plate, or on the first bed;
+  arranging adds beds when they do not fit. Nothing is left far away any more.
+- **3MF settings** button in the print settings: the print settings of the opened 3MF next to the preset in
+  use (also after switching presets), to use the ticked ones or restore the preset (experimental).
+- **Compare presets**: tick values and *Copy left/right values to my presets*; printer settings are never
+  copied.
+- The error about a setting using a switched off extruder has *Don't show again* (Preferences shows it
+  again); "Colors synced with the printer" goes away after 8 s.
+- User presets: ColorSlicer keeps using the same data folder (`PrusaSlicer3-dev`) when PrusaSlicer moves to
+  a release candidate or a final version, so updating never hides your presets.
 
 ## ColorSlicer 1.03 — v3.0.0-beta1-colorslicer.3 (2026-12-17)
 Versions now read <PrusaSlicer beta>.<release> (1.03, then 2.01 on beta2).

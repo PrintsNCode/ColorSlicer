@@ -1,4 +1,5 @@
 #include "Slic3r/Biz/ProjectInteractor.hpp"
+#include "Slic3r/Biz/Format/3mf/ForeignPrint.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
 #include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
 #include "Slic3r/App/Config/CategoryUtils.hpp"
@@ -16,6 +17,7 @@
 
 #include <wx/app.h>
 #include <wx/stattext.h>
+#include <wx/button.h>
 #include <wx/string.h>
 #include <wx/scrolwin.h>
 #include <fmt/format.h>
@@ -162,6 +164,22 @@ DiffDialog::DiffDialog(
     }
     main_sizer->Add(m_tree, 1, wxEXPAND | wxALL, border);
     main_sizer->Add(m_bottom_info_line, 0, wxEXPAND | wxALL, border);
+
+    // ColorSlicer: the ticked values of one side go into the presets being used (they show up as
+    // modified, to be saved or reverted). Printer settings are never copied.
+    auto* copy_sizer = new wxBoxSizer(wxHORIZONTAL);
+    m_copy_left_button = new wxButton(this, wxID_ANY, _L("Copy left values to my presets"));
+    m_copy_left_button->SetToolTip(_L(
+        "Puts the ticked values of the left presets into the print, tool and filament presets you "
+        "are using. They show up as modified: save them or revert them."
+    ));
+    m_copy_left_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copy_to_current(Location::Left); });
+    m_copy_right_button = new wxButton(this, wxID_ANY, _L("Copy right values to my presets"));
+    m_copy_right_button->SetToolTip(m_copy_left_button->GetToolTipText());
+    m_copy_right_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copy_to_current(Location::Right); });
+    copy_sizer->Add(m_copy_left_button, 0, wxRIGHT, border);
+    copy_sizer->Add(m_copy_right_button, 0);
+    main_sizer->Add(copy_sizer, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, border);
 
     this->SetSizer(main_sizer);
     main_sizer->SetSizeHints(this);
@@ -458,7 +476,7 @@ void DiffDialog::create_tree()
         // !!! Not the best hack, but we need it to not missed up columns ids but use colIconText as a first column instead of colToggle
         // Note, that we will now edit either of columns row, so wi will not crashed in DiffDVCModel::GetColumnType
         m_tree->AppendToggleColumn_(wxString(L"\u2714"), DiffDVCModel::colToggle, 6);
-        m_tree->GetColumn(/*DiffDVCModel::colToggle*/ 1)->SetHidden(true);
+        // ColorSlicer: the ticks choose the values copied by "Copy ... values to my presets".
     }
     m_tree->AppendBmpTextColumn(_L("Left preset value"), DiffDVCModel::colOldValue, 15);
     m_tree->AppendBmpTextColumn(_L("Right preset value"), DiffDVCModel::colModValue, 15);
@@ -508,6 +526,9 @@ void DiffDialog::compare()
     std::vector<std::string> diff_keys;
     // full list
     m_diffs_per_kind.clear();
+    m_boxes_per_kind.clear();
+    m_tool_left  = tool_data_left != nullptr ? tool_data_left->tool_id : 0;
+    m_tool_right = tool_data_right != nullptr ? tool_data_right->tool_id : 0;
 
     if (show_printers()) {
         const Domain::ConfigBox& cb_left = printer_preset_left.config_box();
@@ -526,6 +547,7 @@ void DiffDialog::compare()
             Biz::Preset::PresetSelectionCheck::filter_diff_keys(cb_left, diff_keys);
             m_diffs_per_kind[print_preset_left.kind] = diff_keys;
         }
+        m_boxes_per_kind[print_preset_left.kind] = {&cb_left, &print_preset_right.config_box()};
         m_prints->set_state(diff_keys.empty() ? State::Equal : State::NotEqual);
 
         if (printer_preset_left.kind == Domain::Preset::PresetKind::FdmPrinter) {
@@ -555,6 +577,10 @@ void DiffDialog::compare()
                 Biz::Preset::PresetSelectionCheck::filter_diff_keys(cb_left, diff_keys);
                 m_diffs_per_kind[Domain::Preset::PresetKind::FdmToolPrint] = diff_keys;
             }
+            m_boxes_per_kind[Domain::Preset::PresetKind::FdmToolPrint] = {
+                &cb_left,
+                &tool_print_preset_right.config_box()
+            };
             m_tools_prints->set_state(diff_keys.empty() ? State::Equal : State::NotEqual);
         }
     }
@@ -588,6 +614,7 @@ void DiffDialog::compare()
             Biz::Preset::PresetSelectionCheck::filter_diff_keys(cb_left, diff_keys);
             m_diffs_per_kind[material_preset_left.kind] = diff_keys;
         }
+        m_boxes_per_kind[material_preset_left.kind] = {&cb_left, &material_preset_right.config_box()};
         m_tool_materials->set_state(diff_keys.empty() ? State::Equal : State::NotEqual);
     }
 
@@ -892,6 +919,172 @@ bool DiffDialog::show_materials() const
     return !m_kind
         || m_kind.value() == PresetKind::FdmMaterial
         || m_kind.value() == PresetKind::SlaMaterial;
+}
+
+void DiffDialog::copy_to_current(Location location)
+{
+    using Domain::Preset::PresetKind;
+    // The interactor of the app, given as const to a dialog which only compared until now.
+    auto& preset_interactor = const_cast<Biz::Preset::PresetInteractor&>(m_preset_interactor);
+    size_t copied = 0;
+    for (const auto& [kind, boxes] : m_boxes_per_kind) {
+        if (kind == PresetKind::FdmPrinter || kind == PresetKind::SlaPrinter) {
+            continue;
+        }
+        const Domain::ConfigBox* source = location == Location::Left ? boxes.first : boxes.second;
+        if (source == nullptr) {
+            continue;
+        }
+        const size_t tool = location == Location::Left ? m_tool_left : m_tool_right;
+        const std::vector<size_t> indexes{kind == PresetKind::FdmPrint ? size_t{0} : tool};
+        for (const std::string& key : m_tree->options(kind, true)) {
+            const Domain::ConfigItem* item = source->find(key).item;
+            if (item == nullptr) {
+                continue;
+            }
+            preset_interactor.set_item_value(*item, item->value(), indexes);
+            ++copied;
+        }
+    }
+    m_bottom_info_line->SetLabelText(
+        copied == 0 ?
+            _L("No ticked value to copy.") :
+            // TRN ColorSlicer. %d is a number of values.
+            wxString::Format(
+                _L("%d values copied to your presets. Save them to keep them, or revert them."),
+                static_cast<int>(copied)
+            )
+    );
+    Layout();
+}
+
+FileSettingsDialog::FileSettingsDialog(
+    Biz::Preset::PresetInteractor& preset_interactor,
+    const std::vector<std::pair<std::string, std::string>>& file_settings
+) :
+    wxDialog(
+        wxTheApp->GetTopWindow(),
+        wxID_ANY,
+        // TRN ColorSlicer: title of the dialog with the print settings of the opened 3MF file.
+        _L("3MF settings"),
+        wxDefaultPosition,
+        wxDefaultSize,
+        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER
+    ),
+    m_preset_interactor(preset_interactor),
+    m_file_settings(file_settings)
+{
+    const int em     = w_config()->em_unit();
+    const int border = em;
+
+    auto* intro = new wxStaticText(
+        this,
+        wxID_ANY,
+        _L("Print settings of the 3MF file next to the print preset you are using. Only the "
+           "differences are listed.")
+    );
+    intro->SetFont(GetFont().Bold());
+    auto* note = new wxStaticText(
+        this,
+        wxID_ANY,
+        // TRN ColorSlicer: note of the 3MF settings dialog.
+        _L("Experimental: only print settings ColorSlicer can translate are changed, never the "
+           "printer settings. Check the result before printing. \"Restore my preset\" brings "
+           "back the saved values of your preset.")
+    );
+    note->Wrap(70 * em);
+
+    m_tree = new DiffViewCtrl(this, wxSize(em * 80, em * 35));
+    m_tree->SetFont(GetFont());
+    m_tree->AppendBmpTextColumn(wxEmptyString, DiffDVCModel::colIconText, 35);
+    m_tree->AppendToggleColumn_(wxString(L"\u2714"), DiffDVCModel::colToggle, 6);
+    m_tree->AppendBmpTextColumn(_L("Value in the 3MF file"), DiffDVCModel::colOldValue, 15);
+    m_tree->AppendBmpTextColumn(_L("Value in use"), DiffDVCModel::colModValue, 15);
+
+    m_info_line = new wxStaticText(this, wxID_ANY, wxEmptyString);
+
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto* use_button = new wxButton(this, wxID_ANY, _L("Use ticked values of the file"));
+    use_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_file_values(); });
+    auto* restore_button = new wxButton(this, wxID_ANY, _L("Restore my preset"));
+    restore_button->SetToolTip(
+        _L("Brings back the saved values of the print preset for the settings of the file.")
+    );
+    restore_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restore_preset_values(); });
+    auto* close_button = new wxButton(this, wxID_CLOSE, _L("Close"));
+    close_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { EndModal(wxID_CLOSE); });
+    buttons->Add(use_button, 0, wxRIGHT, border);
+    buttons->Add(restore_button, 0, wxRIGHT, border);
+    buttons->Add(close_button, 0);
+
+    auto* main_sizer = new wxBoxSizer(wxVERTICAL);
+    main_sizer->Add(intro, 0, wxEXPAND | wxALL, border);
+    main_sizer->Add(note, 0, wxEXPAND | wxLEFT | wxRIGHT, border);
+    main_sizer->Add(m_tree, 1, wxEXPAND | wxALL, border);
+    main_sizer->Add(m_info_line, 0, wxEXPAND | wxLEFT | wxRIGHT, border);
+    main_sizer->Add(buttons, 0, wxALIGN_RIGHT | wxALL, border);
+    SetSizer(main_sizer);
+    main_sizer->SetSizeHints(this);
+    SetSize(wxSize(85 * em, 55 * em));
+    CenterOnParent();
+
+    update_tree();
+}
+
+void FileSettingsDialog::update_tree()
+{
+    const auto& selected = m_preset_interactor.selected_printer_preset();
+    const Domain::ConfigBox& current = selected.print.config_box();
+    m_file_box = std::make_unique<Domain::ConfigBox>(current);
+    Biz::Format::ForeignPrint::apply_to_box(*m_file_box, m_file_settings);
+
+    std::vector<std::string> keys;
+    for (const std::string& key : m_file_box->diff_keys(current)) {
+        if (std::ranges::any_of(m_file_settings, [&](const auto& s) { return s.first == key; })) {
+            keys.push_back(key);
+        }
+    }
+
+    m_tree->Clear();
+    append_diff_key_in_tree(
+        m_tree,
+        Domain::Preset::PresetKind::FdmPrint,
+        selected.print.name,
+        m_file_box.get(),
+        &current,
+        Domain::PrinterTechnology::FFF,
+        keys
+    );
+    m_tree->Show(!keys.empty());
+    m_info_line->SetLabelText(
+        keys.empty() ?
+            _L("The print preset in use has the values of the 3MF file.") :
+            // TRN ColorSlicer. %d is a number of settings.
+            wxString::Format(_L("%d settings differ from the 3MF file."), static_cast<int>(keys.size()))
+    );
+    Layout();
+}
+
+void FileSettingsDialog::use_file_values()
+{
+    const std::vector<std::string> keys = m_tree->options(Domain::Preset::PresetKind::FdmPrint, true);
+    for (const std::string& key : keys) {
+        if (const Domain::ConfigItem* item = m_file_box->items.find(key)) {
+            m_preset_interactor.set_item_value(*item, item->value());
+        }
+    }
+    update_tree();
+}
+
+void FileSettingsDialog::restore_preset_values()
+{
+    const Domain::ConfigBox& current = m_preset_interactor.selected_printer_preset().print.config_box();
+    for (const auto& [key, text] : m_file_settings) {
+        if (const Domain::ConfigItem* item = current.items.find(key)) {
+            m_preset_interactor.discard_item_changes(*item);
+        }
+    }
+    update_tree();
 }
 
 } // namespace Slic3r::App::WX

@@ -39786,3 +39786,86 @@ msgstr ""
 "«{0}» ({1}) es más grande que la cama.\n"
 "\n"
 "¿Escalarlo al {2:.0f} % ({3}) para que quepa?"
+
+msgid "Warn about settings using a switched off extruder"
+msgstr "Avisar de ajustes que usan un extrusor apagado"
+
+msgid ""
+"Shows the error when an object or a setting (such as the support material "
+"extruder) uses an extruder which is switched off. Syncing the colors with "
+"the printer switches on the extruders which have filament."
+msgstr ""
+"Muestra el error cuando un objeto o un ajuste (como el extrusor del soporte) "
+"usa un extrusor apagado. Al sincronizar los colores con la impresora se "
+"encienden los extrusores que tienen filamento."
+
+msgid "Copy left values to my presets"
+msgstr "Copiar los valores de la izquierda a mis ajustes"
+
+msgid "Copy right values to my presets"
+msgstr "Copiar los valores de la derecha a mis ajustes"
+
+msgid ""
+"Puts the ticked values of the left presets into the print, tool and filament "
+"presets you are using. They show up as modified: save them or revert them."
+msgstr ""
+"Pone los valores marcados en los ajustes de impresión, herramienta y "
+"filamento que estás usando. Aparecen como modificados: guárdalos o "
+"descártalos."
+
+msgid "No ticked value to copy."
+msgstr "No hay ningún valor marcado para copiar."
+
+msgid "%d values copied to your presets. Save them to keep them, or revert them."
+msgstr "%d valores copiados a tus ajustes. Guárdalos para conservarlos o descártalos."
+
+msgid "3MF settings"
+msgstr "Ajustes del 3MF"
+
+msgid ""
+"Print settings of the 3MF file next to the print preset you are using. Only "
+"the differences are listed."
+msgstr ""
+"Ajustes de impresión del archivo 3MF junto al ajuste de impresión que usas. "
+"Solo se muestran las diferencias."
+
+msgid ""
+"Experimental: only print settings ColorSlicer can translate are changed, "
+"never the printer settings. Check the result before printing. \"Restore my "
+"preset\" brings back the saved values of your preset."
+msgstr ""
+"Experimental: solo se cambian los ajustes de impresión que ColorSlicer sabe "
+"traducir, nunca los de la impresora. Revisa el resultado antes de imprimir. "
+"«Restaurar mi ajuste» devuelve los valores guardados de tu ajuste."
+
+msgid "Value in the 3MF file"
+msgstr "Valor en el archivo 3MF"
+
+msgid "Value in use"
+msgstr "Valor en uso"
+
+msgid "Use ticked values of the file"
+msgstr "Usar los valores marcados del archivo"
+
+msgid "Restore my preset"
+msgstr "Restaurar mi ajuste"
+
+msgid ""
+"Brings back the saved values of the print preset for the settings of the "
+"file."
+msgstr ""
+"Devuelve los valores guardados del ajuste de impresión en los ajustes del "
+"archivo."
+
+msgid "The print preset in use has the values of the 3MF file."
+msgstr "El ajuste de impresión en uso tiene los valores del archivo 3MF."
+
+msgid "%d settings differ from the 3MF file."
+msgstr "%d ajustes son distintos del archivo 3MF."
+
+msgid ""
+"Print settings of the 3MF file: compare them with the preset in use, use "
+"them or restore your preset (experimental)"
+msgstr ""
+"Ajustes de impresión del archivo 3MF: compáralos con el ajuste en uso, "
+"úsalos o restaura tu ajuste (experimental)"

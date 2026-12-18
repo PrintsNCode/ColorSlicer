@@ -248,6 +248,22 @@ PrintSettingsDialog::
     };
     compare_button->set_flex_shrink(0);
 
+    // ColorSlicer: the print settings of the opened 3MF file, to compare and use them again.
+    m_file_settings_button =
+        AbstractSettingsDialog::add_footer_button(m_footer, _u8L("3MF settings"), Render::Icon::Compare);
+    m_file_settings_button->set_tooltip(_u8L(
+        "Print settings of the 3MF file: compare them with the preset in use, use them or restore "
+        "your preset (experimental)"
+    ));
+    m_file_settings_button->callbacks().action = [this]
+    {
+        App::AppServices::instance().dialog_manager().show_file_settings_dialog(
+            m_project_interactor.preset_interactor(),
+            m_project_interactor.selected_project().file_print_settings()
+        );
+    };
+    m_file_settings_button->set_flex_shrink(0);
+
     m_save_button = AbstractSettingsDialog::add_footer_button(m_footer, _u8L("Save preset"));
     m_save_button->callbacks().action = [this]
     {
@@ -326,6 +342,10 @@ void PrintSettingsDialog::update_dirty_state()
 
 void PrintSettingsDialog::update_remove_button_visibility()
 {
+    m_file_settings_button->set_visible(
+        m_project_interactor.selected_project_id() != Domain::INVALID_ID
+        && !m_project_interactor.selected_project().file_print_settings().empty()
+    );
     m_remove_button->set_visible(m_project_interactor.preset_interactor().is_user_preset_selected(
         Domain::Preset::PresetKind::FdmPrint,
         0
