@@ -25,7 +25,9 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 - **3MF settings** button in the print settings: the print settings of the opened 3MF next to the preset in
   use (also after switching presets), to use the ticked ones or restore the preset (experimental).
 - **Compare presets**: choose the left or right preset and *Copy all* or *Copy ticked* (with *Tick all* /
-  *Untick all*) into the presets in use; printer settings are never copied.
+  *Untick all*) into the presets in use: tool values go to every tool, the dialog lists what was copied;
+  printer settings are never copied.
+- The print preset in the sidebar is colored when it or any tool print preset has modifications.
 - Opening a 3MF no longer asks to keep or discard the changes of the tool presets: they are kept and shown as
   modified.
 - The error about a setting using a switched off extruder has *Don't show again* (Preferences shows it

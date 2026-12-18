@@ -948,7 +948,9 @@ void DiffDialog::copy_to_current(Location location, bool only_ticked)
     using Domain::Preset::PresetKind;
     // The interactor of the app, given as const to a dialog which only compared until now.
     auto& preset_interactor = const_cast<Biz::Preset::PresetInteractor&>(m_preset_interactor);
-    size_t copied = 0;
+    const auto& selected    = preset_interactor.selected_printer_preset();
+
+    std::vector<wxString> copied;
     for (const auto& [kind, boxes] : m_boxes_per_kind) {
         if (kind == PresetKind::FdmPrinter || kind == PresetKind::SlaPrinter) {
             continue;
@@ -957,31 +959,65 @@ void DiffDialog::copy_to_current(Location location, bool only_ticked)
         if (source == nullptr) {
             continue;
         }
-        const size_t tool = location == Location::Left ? m_tool_left : m_tool_right;
-        const std::vector<size_t> indexes{kind == PresetKind::FdmPrint ? size_t{0} : tool};
         std::vector<std::string> keys = m_tree->options(kind, true);
         if (!only_ticked) {
             const std::vector<std::string> unticked = m_tree->options(kind, false);
             keys.insert(keys.end(), unticked.begin(), unticked.end());
         }
+        // The destination is the matching item of the presets in use, as when the user edits it:
+        // a tool value goes to every tool, a filament value to the slot compared.
+        const size_t side_tool = location == Location::Left ? m_tool_left : m_tool_right;
         for (const std::string& key : keys) {
-            const Domain::ConfigItem* item = source->find(key).item;
-            if (item == nullptr) {
+            const Domain::ConfigItem* from = source->find(key).item;
+            if (from == nullptr) {
                 continue;
             }
-            preset_interactor.set_item_value(*item, item->value(), indexes);
-            ++copied;
+            const std::string shown = Diff::get_display_value_or_na(source, key);
+            if (kind == PresetKind::FdmToolPrint || kind == PresetKind::SlaToolPrint) {
+                for (size_t tool = 0; tool < selected.tools.size(); ++tool) {
+                    if (const Domain::ConfigItem* to = selected.tools[tool].config_box().find(key).item) {
+                        preset_interactor.set_item_value(*to, from->value(), {tool});
+                    }
+                }
+            } else if (kind == PresetKind::FdmMaterial || kind == PresetKind::SlaMaterial) {
+                if (side_tool < selected.materials.size()) {
+                    if (const Domain::ConfigItem* to = selected.materials[side_tool].config_box().find(key).item) {
+                        preset_interactor.set_item_value(*to, from->value(), {side_tool});
+                    }
+                }
+            } else if (const Domain::ConfigItem* to = selected.print.config_box().find(key).item) {
+                preset_interactor.set_item_value(*to, from->value(), {0});
+            } else {
+                continue;
+            }
+            SPDLOG_INFO("Compare presets: copied {} = {} ({})", key, shown, static_cast<int>(kind));
+            const auto& def = from->def();
+            copied.push_back(
+                wxString::FromUTF8(Biz::_u8(def.full_label.empty() ? def.label : def.full_label))
+                + " " + wxString::FromUTF8(shown)
+            );
         }
     }
-    m_bottom_info_line->SetLabelText(
-        copied == 0 ?
-            _L("No ticked value to copy.") :
-            // TRN ColorSlicer. %d is a number of values.
-            wxString::Format(
-                _L("%d values copied to your presets. Save them to keep them, or revert them."),
-                static_cast<int>(copied)
-            )
-    );
+
+    wxString text;
+    if (copied.empty()) {
+        text = _L("No ticked value to copy.");
+    } else {
+        // TRN ColorSlicer. %d is a number of values, %s the print preset in use.
+        text = wxString::Format(
+            _L("%d values copied to the presets in use (print preset \"%s\"), shown as modified: "),
+            static_cast<int>(copied.size()),
+            wxString::FromUTF8(selected.print.name)
+        );
+        for (size_t i = 0; i < copied.size() && i < 6; ++i) {
+            text += (i == 0 ? "" : ", ") + copied[i];
+        }
+        if (copied.size() > 6) {
+            text += ", ...";
+        }
+    }
+    m_bottom_info_line->SetLabelText(text);
+    m_bottom_info_line->Wrap(GetClientSize().GetWidth() - 4 * w_config()->em_unit());
     Layout();
 }
 

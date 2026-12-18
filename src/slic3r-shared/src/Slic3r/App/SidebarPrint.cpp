@@ -296,12 +296,15 @@ void SidebarPrint::update_extruder_assignment_visibility()
 
 void SidebarPrint::refresh_print_combobox_label_color()
 {
-    bool is_modified_preset =
-        m_project_interactor.preset_interactor()
-            .print_tool_cbi()
-            .observable_list()
-            .lock()
-            ->is_dirty_print();
+    // ColorSlicer: colored when the print preset or any tool print preset has modifications,
+    // so a modified value (most of them are per tool) shows at the top too.
+    const auto list = m_project_interactor.preset_interactor().print_tool_cbi().observable_list().lock();
+    bool is_modified_preset = list->is_dirty_print();
+    const size_t tools =
+        m_project_interactor.preset_interactor().selected_printer_preset().tools.size();
+    for (size_t tool = 0; !is_modified_preset && tool < tools; ++tool) {
+        is_modified_preset = list->is_dirty_tool(tool);
+    }
     m_combo_print->set_label_color(m_theme->color_imgui(
         is_modified_preset ? Platform::Color::AccentTertiary : Platform::Color::Text
     ));
@@ -376,6 +379,7 @@ void SidebarPrint::on_preset_selection_changed(
             break;
         case Biz::Preset::PresetItemType::ToolPrintPreset:
             refresh_tools_comboboxes_label_colors();
+            refresh_print_combobox_label_color();
             break;
         case Biz::Preset::PresetItemType::MaterialPreset:
             update_extruder_assignment_visibility();
@@ -398,6 +402,7 @@ void SidebarPrint::on_preset_value_changed(
             refresh_print_combobox_label_color();
         } else if (location == Domain::FDMConfigLocation::Tool) {
             refresh_tools_comboboxes_label_colors();
+            refresh_print_combobox_label_color();
         }
     } else if (std::holds_alternative<Domain::SLAConfigLocation>(item.location())) {
         const auto location{std::get<Domain::SLAConfigLocation>(item.location())};
@@ -425,6 +430,8 @@ void SidebarPrint::on_config_container_selection_changed(
         update_tools_visibility();
         update_extruder_assignment_visibility();
         refresh_print_mode_button();
+        refresh_print_combobox_label_color();
+        refresh_tools_comboboxes_label_colors();
     }
 }
 
@@ -432,6 +439,7 @@ void SidebarPrint::on_enabled_extruders_changed(Domain::SelectionId, Domain::Sel
 {
     m_enabled_tool_presets->invalidate();
     refresh_tools_comboboxes_label_colors();
+    refresh_print_combobox_label_color();
 }
 
 void SidebarPrint::on_macro_overrides_changed()
