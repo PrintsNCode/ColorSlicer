@@ -1593,6 +1593,23 @@ void apply_imported_colors_by_group(
     }
 }
 
+std::string file_print_preset_name(const boost::filesystem::path& path)
+{
+    std::string stem = path.stem().string();
+    for (char& ch : stem)
+        if (std::string_view{"/\\:*?\"<>|"}.find(ch) != std::string_view::npos || static_cast<unsigned char>(ch) < 32)
+            ch = '-';
+    constexpr size_t max_length = 40;
+    if (stem.size() > max_length) {
+        // Cut on a UTF-8 character boundary.
+        size_t cut = max_length;
+        while (cut > 0 && (static_cast<unsigned char>(stem[cut]) & 0xC0) == 0x80)
+            --cut;
+        stem = stem.substr(0, cut) + "…";
+    }
+    return "3MF · " + stem;
+}
+
 std::vector<PlacedPlateInstance> place_imported_plates(
     Domain::Project& project,
     const std::vector<Domain::ConfigContainer*>& container_of_plate

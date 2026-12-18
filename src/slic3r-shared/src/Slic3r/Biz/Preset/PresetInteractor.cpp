@@ -892,6 +892,15 @@ void PresetInteractor::save_user_preset(
     bag.add([this] { set_last_selection(selected_printer_preset()); });
 }
 
+void PresetInteractor::save_user_print_preset_as(const std::string& name)
+{
+    InvokeLaterBag bag;
+    const auto kind = Domain::Preset::print_kind(selected_printer_preset().hw_config.technology);
+    m_unsaved_changes_selected_ids = from_selected_preset(selected_printer_preset());
+    save_user_preset_internal(kind, 0, {}, name, bag, unsaved_changes_reverted_by_save(kind, {}));
+    bag.add([this] { set_last_selection(selected_printer_preset()); });
+}
+
 void PresetInteractor::save_user_tool_print_presets()
 {
     InvokeLaterBag bag;

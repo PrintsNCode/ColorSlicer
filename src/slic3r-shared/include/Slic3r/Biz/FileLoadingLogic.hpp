@@ -213,6 +213,10 @@ std::vector<bool> used_extruders(const Domain::Model& model, std::size_t slot_co
  * becomes a bed of @p config_container, with its objects where they were on the plate (centered on
  * the bed when they do not fit). Does nothing when the printer group already has more than one bed.
  */
+/// ColorSlicer: name of the user print preset made of the print settings of the 3MF @p path:
+/// "3MF · <file name>", shortened, without the characters a file name cannot have.
+std::string file_print_preset_name(const boost::filesystem::path& path);
+
 /// ColorSlicer: an instance of a plate with the bed made for the plate.
 struct PlacedPlateInstance
 {

@@ -1047,7 +1047,10 @@ void FileSettingsDialog::update_tree()
     const std::vector<std::string> differing = m_file_box->diff_keys(current);
     const bool only_differences = m_only_differences != nullptr && m_only_differences->GetValue();
     for (const auto& [key, text] : m_file_settings) {
-        if (m_file_box->items.find(key) == nullptr || std::ranges::find(keys, key) != keys.end())
+        const Domain::ConfigItem* item = m_file_box->items.find(key);
+        // Hidden options have no category to show (asked for one, the app aborted).
+        if (item == nullptr || item->def().category == Domain::ConfigItemDef::Category::Hidden
+            || std::ranges::find(keys, key) != keys.end())
             continue;
         if (only_differences && std::ranges::find(differing, key) == differing.end())
             continue;

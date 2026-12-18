@@ -200,6 +200,12 @@ public:
         size_t slot_index
     );
     void save_user_tool_print_presets();
+    /**
+     * @brief ColorSlicer: saves the print preset of the selected config container as the user
+     * preset @p name without asking (an existing user preset of that name is overwritten), and
+     * selects it, as "Save preset" does.
+     */
+    void save_user_print_preset_as(const std::string& name);
 
     /**
      * @brief Returns true if the selected printer, print or material (in @p slot_index) preset

@@ -1698,8 +1698,9 @@ void PopNotificationCenter::on_project_loaded(Domain::SelectionId project_id)
                     // TRN ColorSlicer notification after opening a 3MF of another slicer. {} is a
                     // number of print settings.
                     fmt::runtime(_u8L(
-                        "This 3MF has {} print settings of its own. Your print preset is kept as it "
-                        "is: compare them and use the ones you want in Print settings > 3MF settings."
+                        "This 3MF has {} print settings of its own. They are in the print preset "
+                        "named after the file (3MF · ...); the PrusaSlicer preset is kept as it is, "
+                        "to compare them."
                     )),
                     project->file_print_settings().size()
                 ),

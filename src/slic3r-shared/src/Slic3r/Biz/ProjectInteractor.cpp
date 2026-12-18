@@ -179,6 +179,8 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
     const std::optional<boost::filesystem::path>& project_file_path
 )
 {
+    // ColorSlicer: user print preset made of the print settings of a foreign file, if any.
+    std::string file_print_preset_name;
     const auto report_error = [this](const std::string& description) -> tl::unexpected<std::string>
     {
         report_file_load_failure(description);
@@ -262,13 +264,27 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
             m_physical_printer_interactor.printer_preset_selector().warn(text);
         }
 
-        // Print settings of a file written by another application: kept apart, the presets of
-        // PrusaSlicer stay as they are. The 3MF settings dialog compares them with the preset in
-        // use and puts the ticked ones into it (reversible).
+        // Print settings of a file written by another application: written over the selected
+        // print preset of every printer group (as before), then saved as the user preset
+        // "3MF · <file>" (below, once the project is loaded), so they show in the list of print
+        // presets with the name of the file and the PrusaSlicer preset stays as it is, to compare.
+        // They are kept for the 3MF settings dialog too.
         if (!added_project.imported_print_settings().empty()) {
+            const size_t containers = std::max<size_t>(group_containers.size(), 1);
+            size_t applied = 0;
+            for (size_t g = 0; g < containers; ++g) {
+                const auto print_report = Slic3r::Biz::Format::ForeignPrint::apply(
+                    group_containers.empty() ? *added_project.config_containers().front() : *group_containers[g],
+                    added_project.imported_print_settings()
+                );
+                applied = std::max(applied, print_report.applied.size());
+            }
             added_project.file_print_settings() = added_project.imported_print_settings();
             added_project.imported_print_settings().clear();
-            SPDLOG_INFO("3MF print settings kept apart: {}", added_project.file_print_settings().size());
+            if (applied > 0 && project_file_path.has_value()) {
+                file_print_preset_name = FileLoadingLogic::file_print_preset_name(*project_file_path);
+            }
+            SPDLOG_INFO("3MF print settings: {} kept, {} differ from the preset", added_project.file_print_settings().size(), applied);
         }
 
         m_extruder_interactor.enable_used_extruders(project_id);
@@ -333,6 +349,12 @@ tl::expected<SelectionId, std::string> ProjectInteractor::do_load_project(
         if (project_file_path.has_value()) {
             this->set_project_dir(project_id, project_file_path.value());
         }
+    }
+
+    // ColorSlicer: the print settings of the file as a user print preset named after it.
+    if (!file_print_preset_name.empty() && selected_project_id() == project_id) {
+        SPDLOG_INFO("3MF print settings saved as the print preset \"{}\"", file_print_preset_name);
+        m_preset_interactor.save_user_print_preset_as(file_print_preset_name);
     }
 
     invoke_listeners<IProjectsChangedListener>([project_id](auto* l)

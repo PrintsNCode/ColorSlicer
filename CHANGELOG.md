@@ -6,8 +6,10 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 ## ColorSlicer 1.04 — v3.0.0-beta1-colorslicer.4 (2026-12-18)
 - Opening a 3MF with a damaged or cut short painting (seen in a Snapmaker slicer file) closed the app: cut short
   paintings are completed, damaged ones left unpainted, and the file opens.
-- Print settings of a 3MF are no longer written over the PrusaSlicer preset: they stay apart in **3MF settings**
-  (all of them, or only the differences), to compare and use them; a notice after opening the file shows them.
+- Print settings of a 3MF become the user print preset **3MF · <file name>**, selected after opening the file:
+  the PrusaSlicer preset is kept as it is, so *Compare presets* shows the differences and copies values.
+  Opening the same file again overwrites it; the trash button removes it. **3MF settings** lists every setting
+  of the file too.
 - Plates larger than the bed: the objects which fit keep their place; the others go to a new bed together,
   keeping their places relative to each other.
 - Objects which fit no bed: a file whose objects are all off the beds (exported from Blender, far from the
