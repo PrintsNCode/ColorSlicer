@@ -18,6 +18,7 @@
 #include <wx/app.h>
 #include <wx/stattext.h>
 #include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/string.h>
 #include <wx/scrolwin.h>
 #include <fmt/format.h>
@@ -980,8 +981,7 @@ FileSettingsDialog::FileSettingsDialog(
     auto* intro = new wxStaticText(
         this,
         wxID_ANY,
-        _L("Print settings of the 3MF file next to the print preset you are using. Only the "
-           "differences are listed.")
+        _L("Print settings of the 3MF file next to the print preset you are using.")
     );
     intro->SetFont(GetFont().Bold());
     auto* note = new wxStaticText(
@@ -1002,6 +1002,9 @@ FileSettingsDialog::FileSettingsDialog(
     m_tree->AppendBmpTextColumn(_L("Value in use"), DiffDVCModel::colModValue, 15);
 
     m_info_line = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    // TRN ColorSlicer: checkbox of the 3MF settings dialog.
+    m_only_differences = new wxCheckBox(this, wxID_ANY, _L("Show only the differences"));
+    m_only_differences->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { update_tree(); });
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto* use_button = new wxButton(this, wxID_ANY, _L("Use ticked values of the file"));
@@ -1020,6 +1023,7 @@ FileSettingsDialog::FileSettingsDialog(
     auto* main_sizer = new wxBoxSizer(wxVERTICAL);
     main_sizer->Add(intro, 0, wxEXPAND | wxALL, border);
     main_sizer->Add(note, 0, wxEXPAND | wxLEFT | wxRIGHT, border);
+    main_sizer->Add(m_only_differences, 0, wxLEFT | wxRIGHT | wxTOP, border);
     main_sizer->Add(m_tree, 1, wxEXPAND | wxALL, border);
     main_sizer->Add(m_info_line, 0, wxEXPAND | wxLEFT | wxRIGHT, border);
     main_sizer->Add(buttons, 0, wxALIGN_RIGHT | wxALL, border);
@@ -1038,11 +1042,16 @@ void FileSettingsDialog::update_tree()
     m_file_box = std::make_unique<Domain::ConfigBox>(current);
     Biz::Format::ForeignPrint::apply_to_box(*m_file_box, m_file_settings);
 
+    // Every setting of the file (what the 3MF has), or only the ones which differ.
     std::vector<std::string> keys;
-    for (const std::string& key : m_file_box->diff_keys(current)) {
-        if (std::ranges::any_of(m_file_settings, [&](const auto& s) { return s.first == key; })) {
-            keys.push_back(key);
-        }
+    const std::vector<std::string> differing = m_file_box->diff_keys(current);
+    const bool only_differences = m_only_differences != nullptr && m_only_differences->GetValue();
+    for (const auto& [key, text] : m_file_settings) {
+        if (m_file_box->items.find(key) == nullptr || std::ranges::find(keys, key) != keys.end())
+            continue;
+        if (only_differences && std::ranges::find(differing, key) == differing.end())
+            continue;
+        keys.push_back(key);
     }
 
     m_tree->Clear();
@@ -1057,11 +1066,17 @@ void FileSettingsDialog::update_tree()
     );
     m_tree->Show(!keys.empty());
     m_info_line->SetLabelText(
-        keys.empty() ?
-            _L("The print preset in use has the values of the 3MF file.") :
-            // TRN ColorSlicer. %d is a number of settings.
-            wxString::Format(_L("%d settings differ from the 3MF file."), static_cast<int>(keys.size()))
+        // TRN ColorSlicer. The first %d is a number of settings of the 3MF file, the second one how
+        // many of them differ from the preset in use.
+        wxString::Format(
+            _L("The 3MF file has %d print settings, %d of them differ from the preset in use."),
+            static_cast<int>(m_file_settings.size()),
+            static_cast<int>(std::ranges::count_if(m_file_settings, [&](const auto& s) {
+                return std::ranges::find(differing, s.first) != differing.end();
+            }))
+        )
     );
+
     Layout();
 }
 

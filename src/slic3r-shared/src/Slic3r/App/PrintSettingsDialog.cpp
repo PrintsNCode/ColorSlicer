@@ -340,6 +340,11 @@ void PrintSettingsDialog::update_dirty_state()
     m_dirty_tool_print_categorizer->invalidate();
 }
 
+void PrintSettingsDialog::on_about_to_show()
+{
+    update_remove_button_visibility();
+}
+
 void PrintSettingsDialog::update_remove_button_visibility()
 {
     m_file_settings_button->set_visible(

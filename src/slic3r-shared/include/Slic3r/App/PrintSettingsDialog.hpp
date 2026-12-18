@@ -113,6 +113,8 @@ protected:
 
 private:
     void on_about_to_close() override;
+    /// ColorSlicer: the 3MF settings button depends on the project, set after the dialog was made.
+    void on_about_to_show() override;
 
     void update_dirty_state();
     /** @brief Shows the remove button only if a user print preset is selected. */

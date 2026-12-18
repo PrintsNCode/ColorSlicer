@@ -1,5 +1,6 @@
 #include "Slic3r/App/PopNotification/PopNotificationCenter.hpp"
 #include "Slic3r/App/AppServices.hpp"
+#include "Slic3r/App/IDialogManager.hpp"
 #include "Slic3r/App/AppConfigInteractor.hpp"
 #include "Slic3r/App/Platform/IFileExplorerHandler.hpp"
 #include "Slic3r/Biz/FileDownloader/FileDownloaderJob.hpp"
@@ -1658,6 +1659,54 @@ void PopNotificationCenter::on_printer_preset_selection_info(const std::string& 
             PopNotificationLevel::Regular,
             8s,
             PopNotificationLayoutHeaderText{_u8L("Printer profile"), msg}
+        },
+        never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_project_loaded(Domain::SelectionId project_id)
+{
+    const Domain::Project* project =
+        m_project_interactor.workbench().find_project_by_id(project_id);
+    if (project == nullptr || project->file_print_settings().empty()) {
+        return;
+    }
+    std::vector<PopNotificationButtonData> buttons;
+    buttons.push_back(
+        // TRN ColorSlicer button of the notification about the print settings of an opened 3MF.
+        {_u8L("Show them"),
+         [this, project_id]()
+         {
+             if (m_project_interactor.selected_project_id() != project_id) {
+                 return false;
+             }
+             AppServices::instance().dialog_manager().show_file_settings_dialog(
+                 m_project_interactor.preset_interactor(),
+                 m_project_interactor.selected_project().file_print_settings()
+             );
+             return true;
+         }}
+    );
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::Custom,
+            PopNotificationLevel::Regular,
+            30s,
+            PopNotificationLayoutHeaderTextButtons{
+                _u8L("3MF settings"),
+                fmt::format(
+                    // TRN ColorSlicer notification after opening a 3MF of another slicer. {} is a
+                    // number of print settings.
+                    fmt::runtime(_u8L(
+                        "This 3MF has {} print settings of its own. Your print preset is kept as it "
+                        "is: compare them and use the ones you want in Print settings > 3MF settings."
+                    )),
+                    project->file_print_settings().size()
+                ),
+                buttons
+            },
+            {},
+            project_id
         },
         never_equal_matcher
     );

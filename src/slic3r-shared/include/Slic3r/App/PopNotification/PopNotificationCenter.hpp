@@ -131,6 +131,8 @@ public:
     void on_connect_handler_error(const std::string& msg) override;
     void on_printer_preset_selection_warning(const std::string& msg) override;
     void on_printer_preset_selection_info(const std::string& msg) override;
+    /// ColorSlicer: tells about the print settings of an opened 3MF, with a button to show them.
+    void on_project_loaded(Domain::SelectionId project_id) override;
     void on_extruders_disabled(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id,

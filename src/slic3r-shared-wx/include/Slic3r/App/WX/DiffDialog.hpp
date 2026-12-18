@@ -12,6 +12,7 @@
 
 class wxStaticText;
 class wxButton;
+class wxCheckBox;
 
 namespace Slic3r::Biz::Preset {
 class PresetInteractor;
@@ -130,6 +131,7 @@ private:
     std::unique_ptr<Domain::ConfigBox> m_file_box;
     DiffViewCtrl* m_tree{nullptr};
     wxStaticText* m_info_line{nullptr};
+    wxCheckBox* m_only_differences{nullptr};
 };
 
 } // namespace Slic3r::App::WX

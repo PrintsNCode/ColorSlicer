@@ -39869,3 +39869,23 @@ msgid ""
 msgstr ""
 "Ajustes de impresión del archivo 3MF: compáralos con el ajuste en uso, "
 "úsalos o restaura tu ajuste (experimental)"
+
+msgid "Show only the differences"
+msgstr "Mostrar solo las diferencias"
+
+msgid "Print settings of the 3MF file next to the print preset you are using."
+msgstr "Ajustes de impresión del archivo 3MF junto al ajuste de impresión que usas."
+
+msgid "The 3MF file has %d print settings, %d of them differ from the preset in use."
+msgstr "El archivo 3MF tiene %d ajustes de impresión; %d son distintos del ajuste en uso."
+
+msgid "Show them"
+msgstr "Verlos"
+
+msgid ""
+"This 3MF has {} print settings of its own. Your print preset is kept as it "
+"is: compare them and use the ones you want in Print settings > 3MF settings."
+msgstr ""
+"Este 3MF trae {} ajustes de impresión propios. Tu ajuste de impresión no se "
+"toca: compáralos y usa los que quieras en Ajustes de impresión > Ajustes del "
+"3MF."
