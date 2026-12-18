@@ -943,6 +943,38 @@ bool DiffDialog::show_materials() const
         || m_kind.value() == PresetKind::SlaMaterial;
 }
 
+/**
+ * ColorSlicer: sets @p key of the print preset in use to @p value and, when the tool print presets
+ * have the option too (most print values are per tool on a multi tool printer, and the tool value
+ * is the one printed and shown), on every tool. Returns false if nothing has the option.
+ */
+static bool set_print_value_everywhere(
+    Biz::Preset::PresetInteractor& preset_interactor,
+    const std::string& key,
+    const Domain::ConfigValue& value
+)
+{
+    const auto& selected = preset_interactor.selected_printer_preset();
+    bool set             = false;
+    if (const Domain::ConfigItem* to = selected.print.config_box().find(key).item) {
+        preset_interactor.set_item_value(*to, value, {0});
+        set = true;
+    }
+    for (size_t tool = 0; tool < selected.tools.size(); ++tool) {
+        const Domain::ConfigItem* to = selected.tools[tool].config_box().find(key).item;
+        if (to == nullptr) {
+            continue;
+        }
+        const auto location        = to->location();
+        const auto* fdm_location   = std::get_if<Domain::FDMConfigLocation>(&location);
+        if (fdm_location != nullptr && *fdm_location == Domain::FDMConfigLocation::Tool) {
+            preset_interactor.set_item_value(*to, value, {tool});
+            set = true;
+        }
+    }
+    return set;
+}
+
 void DiffDialog::copy_to_current(Location location, bool only_ticked)
 {
     using Domain::Preset::PresetKind;
@@ -985,9 +1017,7 @@ void DiffDialog::copy_to_current(Location location, bool only_ticked)
                         preset_interactor.set_item_value(*to, from->value(), {side_tool});
                     }
                 }
-            } else if (const Domain::ConfigItem* to = selected.print.config_box().find(key).item) {
-                preset_interactor.set_item_value(*to, from->value(), {0});
-            } else {
+            } else if (!set_print_value_everywhere(preset_interactor, key, from->value())) {
                 continue;
             }
             SPDLOG_INFO("Compare presets: copied {} = {} ({})", key, shown, static_cast<int>(kind));
@@ -1150,7 +1180,7 @@ void FileSettingsDialog::use_file_values()
     const std::vector<std::string> keys = m_tree->options(Domain::Preset::PresetKind::FdmPrint, true);
     for (const std::string& key : keys) {
         if (const Domain::ConfigItem* item = m_file_box->items.find(key)) {
-            m_preset_interactor.set_item_value(*item, item->value());
+            set_print_value_everywhere(m_preset_interactor, key, item->value());
         }
     }
     update_tree();
@@ -1159,9 +1189,18 @@ void FileSettingsDialog::use_file_values()
 void FileSettingsDialog::restore_preset_values()
 {
     const Domain::ConfigBox& current = m_preset_interactor.selected_printer_preset().print.config_box();
+    const auto& selected = m_preset_interactor.selected_printer_preset();
     for (const auto& [key, text] : m_file_settings) {
         if (const Domain::ConfigItem* item = current.items.find(key)) {
             m_preset_interactor.discard_item_changes(*item);
+        }
+        for (size_t tool = 0; tool < selected.tools.size(); ++tool) {
+            const Domain::ConfigItem* item = selected.tools[tool].config_box().find(key).item;
+            const auto location = item != nullptr ? item->location() : decltype(item->location()){};
+            const auto* fdm_location = std::get_if<Domain::FDMConfigLocation>(&location);
+            if (fdm_location != nullptr && *fdm_location == Domain::FDMConfigLocation::Tool) {
+                m_preset_interactor.discard_item_changes(*item, tool);
+            }
         }
     }
     update_tree();
