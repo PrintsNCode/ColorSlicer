@@ -14,6 +14,8 @@ on:
     tags:
       - 'v*-colorslicer*'
 
+# Only what publishing the Release needs. Third-party actions are pinned to a commit, so a
+# compromised tag of theirs cannot run in this repository.
 permissions:
   contents: write
 
@@ -23,7 +25,7 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Tag matches colorslicer-version.inc (tags only)
         if: startsWith(github.ref, 'refs/tags/')
@@ -37,13 +39,13 @@ jobs:
           }
 
       - name: CMake 3.27.9
-        uses: jwlawson/actions-setup-cmake@v2
+        uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2
         with:
           cmake-version: '3.27.9'
 
       - name: Restore dependencies cache
         id: deps-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: deps/build/destdir
           key: deps-win-x64-release-${{ hashFiles('deps/**') }}
@@ -59,7 +61,7 @@ jobs:
 
       - name: Save dependencies cache (right after they are built)
         if: steps.deps-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: deps/build/destdir
           # Reuse the key computed before the build: hashing deps/** again would walk
@@ -103,9 +105,13 @@ jobs:
           $name = "ColorSlicer-windows-x64-${{ github.ref_name }}.zip"
           Compress-Archive -Path "$out/*" -DestinationPath "dist/$name"
           "ZIP_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # SHA-256 of the zip, published next to it so users can check their download.
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ascii -NoNewline "dist/$name.sha256"
+          "SHA-256: $hash"
 
       - name: Upload zip as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ColorSlicer-windows-x64
           path: dist/${{ env.ZIP_NAME }}
@@ -133,8 +139,10 @@ jobs:
 
       - name: Attach zip to the Release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: ${{ env.RELEASE_NAME }}
           body_path: ${{ env.NOTES_FILE }}
-          files: dist/${{ env.ZIP_NAME }}
+          files: |
+            dist/${{ env.ZIP_NAME }}
+            dist/${{ env.ZIP_NAME }}.sha256
