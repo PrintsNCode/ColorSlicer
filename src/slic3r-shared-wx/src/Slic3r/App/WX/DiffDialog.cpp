@@ -1024,7 +1024,7 @@ void DiffDialog::copy_to_current(Location location, bool only_ticked)
             const auto& def = from->def();
             copied.push_back(
                 wxString::FromUTF8(Biz::_u8(def.full_label.empty() ? def.label : def.full_label))
-                + " " + wxString::FromUTF8(shown)
+                + wxS(" ") + wxString::FromUTF8(shown)
             );
         }
     }
@@ -1040,10 +1040,10 @@ void DiffDialog::copy_to_current(Location location, bool only_ticked)
             wxString::FromUTF8(selected.print.name)
         );
         for (size_t i = 0; i < copied.size() && i < 6; ++i) {
-            text += (i == 0 ? "" : ", ") + copied[i];
+            text += (i == 0 ? wxString() : wxString(wxS(", "))) + copied[i];
         }
         if (copied.size() > 6) {
-            text += ", ...";
+            text += wxS(", ...");
         }
     }
     m_bottom_info_line->SetLabelText(text);

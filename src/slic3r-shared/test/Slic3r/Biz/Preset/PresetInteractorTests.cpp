@@ -1784,14 +1784,20 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "ColorSlicer: a material preset
     const auto& selected_preset = preset_interactor.selected_printer_preset();
     REQUIRE(selected_preset.materials.size() > 2);
 
-    // Slot 1 gets a PETG, the other slots keep the default (PLA) material.
+    // Every slot gets a PLA, then slot 1 a PETG (the default material of the printer may be
+    // either).
+    for (size_t slot = 0; slot < selected_preset.materials.size(); ++slot) {
+        const auto* pla = find_by_name(preset_interactor.material_presets().at(slot).items(), "Prusament PLA");
+        REQUIRE(pla != nullptr);
+        preset_interactor.select_material_preset(slot, pla->id, true);
+    }
     const auto* petg = find_by_name(preset_interactor.material_presets().at(1).items(), "Prusament PETG");
     REQUIRE(petg != nullptr);
     preset_interactor.select_material_preset(1, petg->id, true);
     REQUIRE(preset_interactor.selected_material_type(1) == "PETG");
     const std::string type = preset_interactor.selected_material_type(0);
+    REQUIRE(type == "PLA");
     REQUIRE(type == preset_interactor.selected_material_type(2));
-    REQUIRE(type != "PETG");
 
     // A user preset saved from slot 0, the other slots still use the system preset.
     preset_interactor.save_user_preset(PresetKind::FdmMaterial, 0);
