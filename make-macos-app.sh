@@ -69,11 +69,8 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
-# SHA-256 of the image, to publish next to it in the Release so users can check their download.
-(cd "$OUT" && shasum -a 256 "$APP_NAME.dmg" > "$APP_NAME.dmg.sha256")
 
 echo
 echo "Done:"
 echo "  $APP"
 echo "  $DMG"
-echo "  $DMG.sha256  (upload it to the Release with the .dmg)"
