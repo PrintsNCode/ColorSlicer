@@ -1154,6 +1154,32 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Saving the print and tool prin
         CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
     }
 
+    SECTION("ColorSlicer: saving only the print preset saves the modified tool with it")
+    {
+        preset_interactor.set_preset_value(
+            Slic3r::Domain::FDMConfigLocation::Tool,
+            0,
+            "perimeters",
+            [](auto& item) { item.set(7); }
+        );
+        REQUIRE(preset_interactor.tool_print_modified(0));
+        new_names.at(PresetKind::FdmToolPrint) = {"", ""};
+        preset_interactor.save_user_tool_print_presets();
+
+        check_user_preset(selected_preset.print, "print_test");
+        check_user_preset(selected_preset.tools.at(0), "print_test");
+        CHECK_FALSE(preset_interactor.tool_print_modified(0));
+        CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
+        const std::string saved_print_id = selected_preset.print.id;
+
+        // Selecting the saved print preset again brings its tool print preset back.
+        preset_interactor.select_print_preset(system_print_id);
+        REQUIRE(selected_preset.print.id == system_print_id);
+        preset_interactor.select_print_preset(saved_print_id);
+        CHECK(selected_preset.print.id == saved_print_id);
+        CHECK(selected_preset.tools.at(0).name == "print_test");
+    }
+
     SECTION("Only the tool print preset of the second tool")
     {
         new_names.at(PresetKind::FdmPrint)     = {""};

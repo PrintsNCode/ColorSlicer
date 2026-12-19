@@ -945,6 +945,35 @@ void PresetInteractor::save_user_tool_print_presets()
         return;
     }
 
+    // ColorSlicer: most print values are per tool, so saving the print preset saves the modified
+    // tool print presets which were not ticked too, under the name of the print preset (" T<n>"
+    // for a tool set up differently from an earlier one). Nothing stays modified after saving.
+    if (const std::string& print_name = new_names.at(PresetKind::FdmPrint).front();
+        !print_name.empty())
+    {
+        auto& tool_names = new_names.at(PresetKind::FdmToolPrint);
+        tool_names.resize(tools_cnt);
+        std::vector<size_t> auto_named;
+        for (size_t slot_index{}; slot_index < tools_cnt; slot_index++) {
+            if (!tool_names.at(slot_index).empty() || !tool_print_modified(slot_index)) {
+                continue;
+            }
+            const bool differs = std::ranges::any_of(
+                auto_named,
+                [&](size_t other) { return !same_tool_print_settings(other, slot_index); }
+            );
+            tool_names.at(slot_index) =
+                differs ? fmt::format("{} T{}", print_name, slot_index + 1) : print_name;
+            auto_named.push_back(slot_index);
+            SPDLOG_INFO(
+                "Saving print preset \"{}\": modified tool {} saved as \"{}\"",
+                print_name,
+                slot_index + 1,
+                tool_names.at(slot_index)
+            );
+        }
+    }
+
     std::set<size_t> saved_tool_slots;
     for (size_t slot_index{}; slot_index < tools_cnt; slot_index++) {
         if (!new_names.at(PresetKind::FdmToolPrint).at(slot_index).empty())

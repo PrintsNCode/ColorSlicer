@@ -184,11 +184,12 @@ SavePresetDialog::Item::Item(
         sizer->Add(new wxStaticLine(m_parent), 0, wxEXPAND | wxTOP | wxBOTTOM, BORDER_W);
 
     if (preset_selector) {
-        // ColorSlicer: the main preset and the modified tool presets are saved by default (most
-        // print values are per tool, saving only the print preset would lose them).
+        // ColorSlicer: only the main preset is ticked. The modified tool print presets are saved
+        // with it anyway, under its name (PresetInteractor::save_user_tool_print_presets()); a
+        // tool is ticked only to save it under another name.
         const bool tool = m_kind == Domain::Preset::PresetKind::FdmToolPrint
             || m_kind == Domain::Preset::PresetKind::SlaToolPrint;
-        m_selected = !tool || tool_modified;
+        m_selected = !tool;
         preset_selector->SetValue(m_selected);
         if (m_combo)
             m_combo->Enable(m_selected);

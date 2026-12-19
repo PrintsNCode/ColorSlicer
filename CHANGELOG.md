@@ -3,15 +3,18 @@
 Release notes of each version are in [`doc/releases/`](doc/releases/). Pushing a tag `v*-colorslicer*` builds
 Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag>.md`.
 
-## Next version (not released yet)
+## ColorSlicer 1.05 — v3.0.0-beta1-colorslicer.5 (unreleased)
 - Saving a preset no longer asks, step by step, about the modifications which were not saved (one step per
   tool): they are kept and stay shown as modified.
-- Saving the print preset saves the modified tool print presets too (ticked by default, named after the print
-  preset): most print values (supports, infill, perimeters...) are per tool, so before they were lost. The
-  print preset remembers them, and selecting it again brings them back.
+- Saving the print preset saves the modified tool print presets too, under its name (only the print preset is
+  ticked in the save dialog): most print values (supports, infill, perimeters...) are per tool, so before they
+  were lost and the preset stayed modified. The print preset remembers them, and selecting it again brings them
+  back.
 - Arrange (D): an object which fits no free place (large, near the size of the bed with the spacing, brim
   and wipe tower, or partly off the bed) is centered on the bed it overlaps most instead of staying where it
   was.
+
+[Notes](doc/releases/v3.0.0-beta1-colorslicer.5.md)
 
 ## ColorSlicer 1.04 — v3.0.0-beta1-colorslicer.4 (2026-12-18)
 - Opening a 3MF with a damaged or cut short painting (seen in a Snapmaker slicer file) closed the app: cut short
