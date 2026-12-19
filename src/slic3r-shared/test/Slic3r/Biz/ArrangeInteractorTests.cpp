@@ -3,6 +3,7 @@
 #include "Slic3r/App/Plater/ThumbnailImageGenerator.hpp"
 #include "Slic3r/App/Platform/StdMainThreadDispatcher.hpp"
 #include "Slic3r/Biz/ArrangeInteractor.hpp"
+#include "Slic3r/Biz/FitToBed.hpp"
 #include "Slic3r/Biz/IArrangeEventsListener.hpp"
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
@@ -341,4 +342,36 @@ TEST_CASE_METHOD(
         !selected_a->get_offset().isApprox(selected_a_offset_before)
         || !selected_b->get_offset().isApprox(selected_b_offset_before)};
     CHECK((selected_not_arranged_count > 0 || at_least_one_selected_moved));
+}
+
+TEST_CASE_METHOD(
+    ArrangeInteractorFixture,
+    "ColorSlicer: an object which fits no free place is centered on the bed it overlaps",
+    "[ArrangeInteractor][ColorSlicer]")
+{
+    // Wider than the bed: arranging can't place it, it used to stay where it was.
+    const Domain::ModelInstance* large{add_cube(1.6)};
+    const Domain::BedRef bed_ref{
+        config_container->id().id, config_container->bed_instances().front()->id().id
+    };
+    const auto geometry{Biz::FitToBed::bed_geometry(*project, bed_ref)};
+    REQUIRE(geometry.has_value());
+
+    // Partly off the bed.
+    Domain::Transform3d moved{large->get_matrix()};
+    moved.translation() += Domain::Vec3d{geometry->size.x() * 0.6, 0., 0.};
+    scene_interactor.set_element_transforms({{instance_ref(large), moved.matrix()}});
+
+    std::vector<Biz::BedToArrange> beds;
+    Biz::BedToArrange bed{bed_ref, config_container->bed_instances().front()->index()};
+    bed.arrangeable.push_back(large);
+    beds.push_back(bed);
+    run_arrange(beds, std::nullopt, {});
+
+    const Domain::BoundingBox3d box{Biz::FitToBed::instance_box(*large)};
+    const Domain::Vec2d center{(box.min.x() + box.max.x()) / 2., (box.min.y() + box.max.y()) / 2.};
+    CHECK(std::abs(center.x() - geometry->center.x()) < 0.01);
+    CHECK(std::abs(center.y() - geometry->center.y()) < 0.01);
+    CHECK(std::abs(box.min.z()) < 0.01);
+    CHECK(arrange_listener.not_arranged.empty());
 }

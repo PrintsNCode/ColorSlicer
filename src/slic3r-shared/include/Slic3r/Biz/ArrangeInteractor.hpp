@@ -65,6 +65,14 @@ public:
     void run_when_added_arranged(std::function<void()> fn);
 
 private:
+    /// ColorSlicer: centers the instances of @p not_arranged on the bed of @p beds they overlap
+    /// most (or the first one); returns the centered ones.
+    std::set<Domain::ElementRef> center_not_arranged(
+        Domain::SelectionId project_id,
+        const Domain::BedRefs& beds,
+        const Domain::ElementRefs& not_arranged
+    );
+
     Scene::SceneInteractor& m_scene_interactor;
     const Domain::Workbench& m_workbench;
 

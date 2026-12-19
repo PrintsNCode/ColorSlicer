@@ -10,6 +10,8 @@
 
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/Platform/PlatformServices.hpp"
+#include "Slic3r/Biz/FitToBed.hpp"
+#include "Slic3r/Log.hpp"
 #include "libslic3r/TriangleMeshSlicer.hpp" // project_mesh
 #include <ranges>
 
@@ -735,6 +737,66 @@ ElementRefs get_not_arranged(const ArrangeLocalResult& result, bool add_unpacked
 
 } // namespace
 
+std::set<Domain::ElementRef> ArrangeInteractor::center_not_arranged(
+    Domain::SelectionId project_id,
+    const Domain::BedRefs& beds,
+    const Domain::ElementRefs& not_arranged
+)
+{
+    std::set<Domain::ElementRef> centered;
+    const Domain::Project* project = m_workbench.find_project_by_id(project_id);
+    if (project == nullptr || beds.empty()) {
+        return centered;
+    }
+    std::vector<std::pair<Domain::BedRef, FitToBed::BedGeometry>> geometries;
+    for (const Domain::BedRef& bed : beds) {
+        if (const auto geometry = FitToBed::bed_geometry(*project, bed)) {
+            geometries.emplace_back(bed, *geometry);
+        }
+    }
+    if (geometries.empty()) {
+        return centered;
+    }
+    Scene::SceneInteractor::ElementTransforms transforms;
+    for (const Domain::ElementRef& ref : not_arranged) {
+        if (ref.is_wipe_tower() || !ref.has_instance()) {
+            continue;
+        }
+        const Domain::ModelInstance* instance =
+            project->find_instance_by_id(ref.object_id, ref.instance_id);
+        if (instance == nullptr) {
+            continue;
+        }
+        const Domain::BoundingBox3d box = FitToBed::instance_box(*instance);
+        const FitToBed::BedGeometry* target = &geometries.front().second;
+        double best_overlap = 0.;
+        for (const auto& [bed, geometry] : geometries) {
+            const Domain::Vec2d min = geometry.center - geometry.size / 2.;
+            const Domain::Vec2d max = geometry.center + geometry.size / 2.;
+            const double w = std::min(max.x(), box.max.x()) - std::max(min.x(), box.min.x());
+            const double h = std::min(max.y(), box.max.y()) - std::max(min.y(), box.min.y());
+            const double overlap = w > 0. && h > 0. ? w * h : 0.;
+            if (overlap > best_overlap) {
+                best_overlap = overlap;
+                target = &geometry;
+            }
+        }
+        transforms.emplace(
+            Domain::ElementRef{ref.object_id, ref.instance_id},
+            FitToBed::placed_matrix(instance->get_matrix(), box, 1., target->center).matrix()
+        );
+        centered.insert(ref);
+        SPDLOG_INFO(
+            "Arrange: object \"{}\" fits no free place, centered on its bed",
+            instance->get_object()->name
+        );
+    }
+    if (!transforms.empty()) {
+        m_scene_interactor.set_element_transforms(transforms);
+    }
+    return centered;
+}
+
 void ArrangeInteractor::arrange(
     const Domain::SelectionId project_id,
     const std::vector<BedToArrange>& beds,
@@ -794,7 +856,7 @@ void ArrangeInteractor::arrange(
             wipe_tower_per_bed)
         .set_project_id(project_id)
         .on_result(
-            [this, project_id, settings, on_finished, config_container_to_add_beds](
+            [this, project_id, settings, on_finished, config_container_to_add_beds, bed_refs](
                 const std::optional<ArrangeLocalResult>& result)
             {
                 if (!result || m_workbench.find_project_by_id(project_id) == nullptr) {
@@ -806,11 +868,19 @@ void ArrangeInteractor::arrange(
 
                 apply_local_arrange_result(project_id, result->packs, result->unpacked_packs, config_container_to_add_beds);
 
+                // ColorSlicer: an object which fits nowhere with the spacing, brim and wipe tower
+                // (a large one, or one partly off the bed) is centered on the bed it overlaps
+                // most, or on the first bed, instead of staying where it was.
+                ElementRefs not_arranged{get_not_arranged(*result, !config_container_to_add_beds)};
+                const std::set<ElementRef> centered{
+                    center_not_arranged(project_id, bed_refs, not_arranged)
+                };
+                std::erase_if(not_arranged, [&](const ElementRef& ref) { return centered.contains(ref); });
+
                 if (on_finished) {
                     on_finished();
                 }
 
-                const ElementRefs not_arranged{get_not_arranged(*result, !config_container_to_add_beds)};
                 if (!not_arranged.empty()) {
                     invoke_listeners<IArrangeEventsListener>(
                         [&](auto* listener)
