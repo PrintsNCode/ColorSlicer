@@ -1007,6 +1007,17 @@ void PresetInteractor::save_user_tool_print_presets()
         );
     };
 
+    if (save_print && !written_slots.empty()) {
+        // ColorSlicer: the print preset remembers the tool print preset saved with it, so
+        // selecting the print preset again brings the tool settings back too.
+        const std::string tool_name = new_names.at(PresetKind::FdmToolPrint).at(written_slots.front());
+        set_preset_value(
+            Domain::FDMConfigLocation::Print,
+            0,
+            "default_tool_print",
+            [&tool_name](auto& item) { item.set(tool_name); }
+        );
+    }
     if (save_print) {
         save_user_preset_internal(
             PresetKind::FdmPrint,
@@ -2933,16 +2944,38 @@ SelectedPresetIds PresetInteractor::get_preset_ids_after_selection(
     const size_t tool_count =
         hw_config.technology == Domain::PrinterTechnology::SLA ? 0 : hw_config.tool_count;
     const std::string default_tool_print = get_string(*print, "default_tool_print");
+    // ColorSlicer: a user print preset saved together with its tool print preset names it in
+    // default_tool_print; switching to that print preset brings that tool print preset back.
+    const bool print_switched = current.print.id != ids.print_id;
     for (size_t tool_index = 0; tool_index < tool_count; ++tool_index) {
         const ToolPrintPresetProjectView view{
             evaluated_presets, runtime, hw_config_id, printer_preset_id, ids.print_id, tool_index
         };
         ASSERT(tool_index < previous_tools.size(), std::tuple{tool_index, previous_tools.size()});
-        ids.tool_ids.emplace_back(get_selected_preset_id(
-            view.items(),
-            previous_tools[tool_index],
-            default_tool_print
-        ));
+        std::string user_default_id;
+        if (print_switched && !default_tool_print.empty()
+            && (tool_index >= current.enabled_extruders.size()
+                || current.enabled_extruders[tool_index]))
+        {
+            for (const auto& [preset_ref, is_runtime] : view.items()) {
+                const auto& preset = preset_ref.get();
+                if (preset.origin == Domain::Preset::PresetOrigin::User
+                    && (preset.id == default_tool_print
+                        || preset.short_name() == default_tool_print))
+                {
+                    user_default_id = preset.id;
+                    break;
+                }
+            }
+        }
+        ids.tool_ids.emplace_back(
+            !user_default_id.empty() ? user_default_id :
+                                       get_selected_preset_id(
+                                           view.items(),
+                                           previous_tools[tool_index],
+                                           default_tool_print
+                                       )
+        );
     }
 
     const std::string default_material = get_string(*print, "default_material");
@@ -5914,6 +5947,16 @@ bool PresetInteractor::same_tool_print_settings(size_t a, size_t b) const
     const auto& box_a = tools[a].config_box();
     const auto& box_b = tools[b].config_box();
     return tools[a].id == tools[b].id && box_a.items == box_b.items && box_a.overrides == box_b.overrides;
+}
+
+bool PresetInteractor::tool_print_modified(size_t tool_index) const
+{
+    const auto& selected = selected_printer_preset();
+    if (tool_index >= selected.tools.size() || !selected.is_tool_enabled(tool_index)) {
+        return false;
+    }
+    const auto list = m_print_tool_cbi.observable_list().lock();
+    return list && list->is_dirty_tool(tool_index);
 }
 
 } // namespace Slic3r::Biz::Preset

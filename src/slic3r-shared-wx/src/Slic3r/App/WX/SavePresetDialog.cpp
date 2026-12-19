@@ -160,6 +160,20 @@ SavePresetDialog::Item::Item(
     }
 #endif
 
+    // ColorSlicer: a modified tool print preset of the system is saved under the name of the
+    // print preset saved with it (not "<name> - Copy"); tools set up differently get " T<n>".
+    const bool tool_modified = m_kind == Domain::Preset::PresetKind::FdmToolPrint
+        && preset_selector != nullptr && parent->m_preset_interactor.tool_print_modified(slot_index);
+    if (tool_modified && !parent->m_print_name.empty() && init_name != name) {
+        bool differs = false;
+        for (size_t other = 0; other < slot_index; ++other) {
+            differs |= parent->m_preset_interactor.tool_print_modified(other)
+                && !parent->m_preset_interactor.same_tool_print_settings(other, slot_index);
+        }
+        init_name = differs ? fmt::format("{} T{}", parent->m_print_name, slot_index + 1) :
+                              parent->m_print_name;
+    }
+
     init_input_name_ctrl(input_name_sizer, init_name.empty() ? name : init_name);
 
     if (preset_selector)
@@ -170,11 +184,11 @@ SavePresetDialog::Item::Item(
         sizer->Add(new wxStaticLine(m_parent), 0, wxEXPAND | wxTOP | wxBOTTOM, BORDER_W);
 
     if (preset_selector) {
-        // ColorSlicer: only the main preset is saved by default; the tool presets are ticked one
-        // by one when they should be saved too.
+        // ColorSlicer: the main preset and the modified tool presets are saved by default (most
+        // print values are per tool, saving only the print preset would lose them).
         const bool tool = m_kind == Domain::Preset::PresetKind::FdmToolPrint
             || m_kind == Domain::Preset::PresetKind::SlaToolPrint;
-        m_selected = !tool;
+        m_selected = !tool || tool_modified;
         preset_selector->SetValue(m_selected);
         if (m_combo)
             m_combo->Enable(m_selected);
@@ -365,6 +379,10 @@ void SavePresetDialog::build(
         for (size_t slot_index{}; slot_index < names.size(); slot_index++) {
             if (!names.at(slot_index).empty()) {
                 AddItem(kind, slot_index, names.at(slot_index), suffix, is_for_multiple_save);
+                // ColorSlicer: the print preset comes before the tools, they take its name.
+                if (kind == PresetKind::FdmPrint && m_print_name.empty()) {
+                    m_print_name = m_items.back()->preset_name();
+                }
             }
         }
     }

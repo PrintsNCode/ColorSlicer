@@ -59,6 +59,13 @@ public:
         (void) b;
         return false;
     }
+
+    /// ColorSlicer: true when the enabled tool slot @p tool_index has modified values.
+    virtual bool tool_print_modified(size_t tool_index) const
+    {
+        (void) tool_index;
+        return false;
+    }
 };
 
 class IPresetChangedListener;
@@ -441,6 +448,7 @@ public:
     void select_materials_by_type(const PreferredMaterialTypes& material_types);
 
     bool same_tool_print_settings(size_t a, size_t b) const override;
+    bool tool_print_modified(size_t tool_index) const override;
     /**
      * @param user - set this to true if action came from user (e.g. clicking a button)
      * so this would invalidate Project in a BackupStore and make the selection the last

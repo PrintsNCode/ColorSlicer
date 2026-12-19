@@ -6,6 +6,9 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
 ## Next version (not released yet)
 - Saving a preset no longer asks, step by step, about the modifications which were not saved (one step per
   tool): they are kept and stay shown as modified.
+- Saving the print preset saves the modified tool print presets too (ticked by default, named after the print
+  preset): most print values (supports, infill, perimeters...) are per tool, so before they were lost. The
+  print preset remembers them, and selecting it again brings them back.
 
 ## ColorSlicer 1.04 — v3.0.0-beta1-colorslicer.4 (2026-12-18)
 - Opening a 3MF with a damaged or cut short painting (seen in a Snapmaker slicer file) closed the app: cut short

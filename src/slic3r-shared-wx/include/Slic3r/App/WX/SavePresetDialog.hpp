@@ -167,6 +167,8 @@ private:
 
     std::string m_ph_printer_name;
     std::string m_old_preset_name;
+    /// ColorSlicer: name of the print preset saved together with tool print presets.
+    std::string m_print_name;
     bool m_use_for_rename{false};
     wxString m_info_line_extension{wxEmptyString};
     const Biz::Preset::IPresetNameProvider& m_preset_interactor;
