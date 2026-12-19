@@ -1184,7 +1184,7 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Saving the print and tool prin
         CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
     }
 
-    SECTION("Unsaved material changes are resolved once, after all the presets are saved")
+    SECTION("Unsaved material changes are kept without asking, after all the presets are saved")
     {
         const auto filament_density = [&]
         {
@@ -1202,11 +1202,11 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Saving the print and tool prin
             [modified_density](auto& item) { item.set(modified_density); }
         );
 
-        preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Transfer;
+        // A dialog would discard them: ColorSlicer keeps what was not saved without asking.
+        preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Discard;
         preset_interactor.save_user_tool_print_presets();
 
-        CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 1);
-        CHECK(preset_dialog_manager.last_dialog_mode == UnsavedChangesDialogMode::DecisionRequired);
+        CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
         check_user_preset(selected_preset.print, "print_test");
         check_user_preset(selected_preset.tools.at(0), "tool1_test");
         check_user_preset(selected_preset.tools.at(1), "tool2_test");
@@ -1347,7 +1347,7 @@ struct SlicingInputChangedCounter : Slic3r::Biz::ISlicingInputChangedListener
 };
 } // namespace
 
-TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Unsaved material changes are resolved after saving the print preset", "[PresetInteractor][preset]")
+TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Unsaved material changes are kept after saving the print preset", "[PresetInteractor][preset]")
 {
     project_interactor.new_project();
     auto& preset_interactor = project_interactor.preset_interactor();
@@ -1378,7 +1378,7 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Unsaved material changes are r
         CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
     }
 
-    SECTION("Material modifications are offered to the user")
+    SECTION("Material modifications are kept without asking")
     {
         preset_interactor.set_preset_value(
             Slic3r::Domain::FDMConfigLocation::Filament,
@@ -1391,33 +1391,16 @@ TEST_CASE_METHOD(LoadedProjectInteractorFixture, "Unsaved material changes are r
         SlicingInputChangedCounter slicing_input;
         preset_interactor.add_listener<Slic3r::Biz::ISlicingInputChangedListener>(&slicing_input);
 
-        SECTION("Transfer keeps them")
-        {
-            preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Transfer;
-            preset_interactor.save_user_preset(Slic3r::Domain::Preset::PresetKind::FdmPrint, 0);
+        // A dialog would discard them: ColorSlicer keeps what was not saved without asking.
+        preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Discard;
+        preset_interactor.save_user_preset(Slic3r::Domain::Preset::PresetKind::FdmPrint, 0);
 
-            CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 1);
-            CHECK(
-                preset_dialog_manager.last_dialog_mode
-                == UnsavedChangesDialogMode::DecisionRequired
-            );
-            CHECK(selected_preset.print.name == preset_dialog_manager.new_name);
-            CHECK(selected_preset.materials.front().id == material_id);
-            CHECK(filament_density() == modified_density);
-            CHECK(slicing_input.changed_calls > 0);
-        }
-
-        SECTION("Discard reverts them")
-        {
-            preset_dialog_manager.operation = Slic3r::Biz::Preset::PresetDiffOperation::Discard;
-            preset_interactor.save_user_preset(Slic3r::Domain::Preset::PresetKind::FdmPrint, 0);
-
-            CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 1);
-            CHECK(selected_preset.print.name == preset_dialog_manager.new_name);
-            CHECK(filament_density() == original_density);
-            // The refill reverted the modifications, so the slicing has to get the new config.
-            CHECK(slicing_input.changed_calls > 0);
-        }
+        CHECK(preset_dialog_manager.unsaved_changes_dialog_calls == 0);
+        CHECK(selected_preset.print.name == preset_dialog_manager.new_name);
+        CHECK(selected_preset.materials.front().id == material_id);
+        CHECK(filament_density() == modified_density);
+        CHECK(filament_density() != original_density);
+        CHECK(slicing_input.changed_calls > 0);
 
         preset_interactor.remove_listener<Slic3r::Biz::ISlicingInputChangedListener>(
             &slicing_input

@@ -1202,7 +1202,16 @@ void PresetInteractor::save_user_preset_internal(
             // The refill above reverted modifications of the refilled presets. Let the user
             // decide which to keep. The dialog runs an event loop, so it is shown only when
             // nothing is dangling.
+            // ColorSlicer: what the user did not save stays modified, without asking (the save
+            // dialog already showed which presets are saved).
             if (unsaved_changes) {
+                struct KeepSilently
+                {
+                    bool& flag;
+                    bool  previous;
+                    ~KeepSilently() { flag = previous; }
+                } keep{m_keep_unsaved_changes_silently, m_keep_unsaved_changes_silently};
+                m_keep_unsaved_changes_silently = true;
                 resolve_unsaved_changes_after_refill(
                     *unsaved_changes,
                     _u8L("Saving preset: unsaved changes"),
@@ -1352,7 +1361,7 @@ void PresetInteractor::resolve_unsaved_changes_after_refill(
     Domain::ConfigPack config_new = presets_new.config();
 
     // The preset is already saved, so the dialog can't be canceled.
-    // ColorSlicer: saving the print preset of a 3MF keeps every other modification without asking.
+    // ColorSlicer: saving a preset keeps every modification which was not saved, without asking.
     PresetsSwitchStates exit_states = m_keep_unsaved_changes_silently ?
         keep_all_unsaved_changes(unsaved_changes.config_original, unsaved_changes.config_selected) :
         m_dialog_manager->show_unsaved_changes_dialog(
