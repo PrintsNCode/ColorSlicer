@@ -999,10 +999,10 @@ void PresetInteractor::save_user_tool_print_presets()
             written_slots.push_back(slot_index);
         }
     }
-    // Unticked tool slots with exactly the settings of a saved one take its preset too, so one
-    // saved tool preset covers every extruder set up the same way.
+    // Unticked tool slots modified exactly like a saved one take its preset too, so one saved tool
+    // preset covers every extruder set up the same way.
     for (size_t slot_index{}; slot_index < tools_cnt; slot_index++) {
-        if (saved_tool_slots.contains(slot_index) || !selected_preset.is_tool_enabled(slot_index)) {
+        if (saved_tool_slots.contains(slot_index) || !tool_print_modified(slot_index)) {
             continue;
         }
         for (const size_t leader : written_slots) {
