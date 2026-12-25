@@ -563,8 +563,7 @@ public:
      * @brief ColorSlicer: arranges the colors the model uses over the extruders when only some of
      * them report the filament they hold (Format::ColorImport::plan_slots()): loaded filaments stay
      * and get the matching colors, the other colors go to the extruders without a known filament.
-     * Moves the objects of this printer group (object and volume extruders, multi-material painting)
-     * with their colors; objects of other groups, or in several groups, are left alone.
+     * Moves the model of this printer group with its colors, see apply_extruder_mapping().
      * With @p apply false nothing changes: it only tells what would happen.
      *
      * @param loaded_hex_colors Filament of every extruder, empty when unknown.
@@ -580,8 +579,7 @@ public:
 
     /**
      * @brief ColorSlicer: moves the model of this printer group from extruder i + 1 to
-     * @p new_extruder_of[i] (object and volume extruders, multi-material painting) and enables the
-     * extruders it prints with afterwards. Objects of other groups, or in several groups, stay.
+     * @p new_extruder_of[i], see ModelColors::move_to_extruders(). The enabled extruders do not change.
      */
     void apply_extruder_mapping(
         Domain::SelectionId project_id,

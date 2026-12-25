@@ -17,6 +17,7 @@
 #include "Slic3r/Biz/Format/3mf/ColorImport.hpp"
 #include "Slic3r/Biz/ExtruderInteractor.hpp"
 #include "Slic3r/Biz/IUndoProvider.hpp"
+#include "Slic3r/Biz/ModelColors.hpp"
 #include <fmt/format.h>
 #include "Slic3r/Domain/Preset/HwConfig.hpp"
 #include "Slic3r/Domain/Workbench.hpp"
@@ -420,8 +421,24 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     // does not use (picking the printer does it only when the printer was not selected yet).
     m_preset_interactor.select_materials_by_type(connect_material_types(*printer));
 
+    // Heads whose nozzles can not print together (0.4 and 0.8) are never enabled at once: only the
+    // most that can are proposed, the user may still pick another one.
+    std::vector<bool> has_filament;
+    for (const std::string& color : loaded) {
+        has_filament.push_back(!color.empty());
+    }
+    const std::vector<bool> combined =
+        ModelColors::most_combined_extruders(m_preset_interactor, has_filament);
+    std::vector<std::string> proposed_colors = loaded;
+    for (size_t j = 0; j < loaded.size(); ++j) {
+        if (!combined[j]) {
+            proposed_colors[j].clear();
+        }
+    }
+
     ProjectInteractor::ColorFit fit =
-        m_project_interactor.fit_model_to_extruder_colors(project_id, container_id, loaded, {}, false);
+        m_project_interactor
+            .fit_model_to_extruder_colors(project_id, container_id, proposed_colors, {}, false);
     const size_t slots = fit.colors.size();
     if (slots == 0 || fit.new_extruder_of.size() != slots) {
         return false;
@@ -441,8 +458,8 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     std::vector<CI::Rgba> loaded_rgba;
     std::vector<size_t> loaded_index;
     for (size_t j = 0; j < slots; ++j) {
-        if (j < loaded.size() && !loaded[j].empty()) {
-            if (const std::optional<CI::Rgba> c = CI::parse_color(loaded[j])) {
+        if (j < proposed_colors.size() && !proposed_colors[j].empty()) {
+            if (const std::optional<CI::Rgba> c = CI::parse_color(proposed_colors[j])) {
                 loaded_rgba.push_back(*c);
                 loaded_index.push_back(j);
             }
@@ -547,24 +564,22 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     m_project_interactor.apply_extruder_mapping(project_id, container_id, new_extruder_of);
 
     // The extruders with a filament are switched on, the empty ones nothing prints with are off,
-    // so the printer group matches the printer even with an empty project.
-    {
-        ExtruderInteractor& extruders = m_project_interactor.extruder_interactor();
-        const std::vector<bool> used_now = extruders.used_extruders(project_id, container_id);
-        std::vector<bool> enabled(slots, false);
-        bool changed = false;
-        for (size_t j = 0; j < slots; ++j) {
-            const bool has_filament = j < loaded.size() && !loaded[j].empty();
-            const bool prints       = j < used_now.size() && used_now[j];
-            enabled[j]              = has_filament || prints || to_load[j];
-            if (enabled[j] != extruders.is_extruder_enabled(project_id, container_id, static_cast<unsigned int>(j + 1))) {
-                changed = true;
-            }
-        }
-        if (changed && std::ranges::any_of(enabled, [](bool e) { return e; })) {
-            extruders.merge_extruders(project_id, container_id, {}, enabled);
-        }
+    // so the printer group matches the printer even with an empty project. The ones that print go first.
+    std::vector<bool> printing = ModelColors::printing_extruders(
+        m_project_interactor.project(project_id),
+        *ASSERT_VAL(current_config_container())
+    );
+    printing.resize(slots);
+    for (size_t j = 0; j < slots; ++j) {
+        printing[j] = printing[j] || to_load[j];
     }
+    const std::vector<bool> enabled = ModelColors::enable_extruders(
+        m_project_interactor,
+        {printing,
+         combined,
+         m_project_interactor.extruder_interactor().used_extruders(project_id, container_id),
+         has_filament}
+    );
 
     // Last: selecting materials and extruders must not put other colors over the printer ones.
     m_project_interactor.project_settings_interactor().set_colors_from_connect(project_id, container_id, colors);
@@ -597,9 +612,19 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         // TRN ColorSlicer notification. {} is a list like "5 White #FFFFFF" (extruder and color).
         text += "\n" + fmt::format(fmt::runtime(_u8L("Load these filaments: {}.")), load_list);
     }
+    std::string disabled_list;
+    for (size_t j = 0; j < slots; ++j) {
+        if (printing[j] && !enabled[j]) {
+            disabled_list += (disabled_list.empty() ? "" : ", ") + std::to_string(j + 1);
+        }
+    }
+    if (!disabled_list.empty()) {
+        // TRN ColorSlicer notification. {} is a list of extruder numbers, like "2, 4".
+        text += "\n" + fmt::format(fmt::runtime(_u8L("Extruders left off (no print profile fits their nozzles with the others): {}.")), disabled_list);
+    }
     m_project_interactor.undo_provider().take_snapshot(UndoSnapshotType::EditExtruders);
     // Nothing to do for the user unless filaments have to be loaded: a short message then.
-    if (load_list.empty()) {
+    if (load_list.empty() && disabled_list.empty()) {
         m_printer_preset_selector.inform(text);
     } else {
         m_printer_preset_selector.warn(text);

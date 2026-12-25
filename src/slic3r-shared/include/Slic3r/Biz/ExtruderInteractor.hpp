@@ -105,6 +105,28 @@ public:
         const std::vector<bool>& enabled
     );
 
+    /**
+     * @brief Re-points whatever uses the extruders to their targets, all at once, so extruders
+     * can be swapped. The enabled extruders are not changed.
+     *
+     * @param targets Extruders without a target keep their uses.
+     */
+    void remap_extruders(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const ExtruderTargets& targets
+    );
+
+    /**
+     * @brief ColorSlicer: re-points only the given usages, see find_usages().
+     */
+    void remap_extruders(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<ExtruderUsage>& usages,
+        const ExtruderTargets& targets
+    );
+
     void notify_virtual_extruders_changed(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id
@@ -127,6 +149,16 @@ public:
     ) override;
 
 private:
+    /**
+     * @brief Re-points the usages to the targets of their extruders.
+     */
+    void retarget_usages(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id,
+        const std::vector<ExtruderUsage>& usages,
+        const ExtruderTargets& targets
+    );
+
     /**
      * @brief The single place where the interactor writes into a config container.
      */

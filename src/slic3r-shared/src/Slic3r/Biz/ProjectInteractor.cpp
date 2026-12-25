@@ -20,6 +20,7 @@
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/FileLoadingLogic.hpp"
 #include "Slic3r/Biz/FitToBed.hpp"
+#include "Slic3r/Biz/ModelColors.hpp"
 #include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
 #include "Slic3r/Biz/MainThreadDialogProvider.hpp"
 #include "Slic3r/Biz/Scene/BedFactory.hpp"
@@ -1033,31 +1034,6 @@ void ProjectInteractor::on_virtual_extruders_changed(
     }
 }
 
-namespace {
-/// ColorSlicer: objects of the printer group @p config_container_id. An object with instances in
-/// several groups is left out, it prints with the colors of both.
-std::vector<ModelObject*> color_group_objects(Project& project, SelectionId config_container_id)
-{
-    std::vector<ModelObject*> group_objects;
-    for (ModelObject* object : project.model().objects) {
-        if (object == nullptr)
-            continue;
-        const bool single_group = project.config_containers().size() == 1;
-        const bool here = single_group || std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
-            return instance->get_last_bed().config_container_id == config_container_id;
-        });
-        const bool elsewhere = !single_group && std::ranges::any_of(object->instances, [config_container_id](const Domain::ModelInstance* instance) {
-            return instance->get_last_bed().config_container_id != config_container_id;
-        });
-        if (here && !elsewhere)
-            group_objects.push_back(object);
-        else if (here)
-            SPDLOG_INFO("Color fit: object '{}' is in several printer groups, left alone", object->name);
-    }
-    return group_objects;
-}
-} // namespace
-
 ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
     SelectionId project_id,
     SelectionId config_container_id,
@@ -1086,34 +1062,16 @@ ProjectInteractor::ColorFit ProjectInteractor::fit_model_to_extruder_colors(
         return {};
     }
     // Only the objects of this printer group move: the other groups have their own extruder colors.
-    std::vector<ModelObject*> group_objects = color_group_objects(*project, config_container_id);
+    const std::vector<ModelObject*> group_objects =
+        ModelColors::own_objects(*project, config_container_id);
     const bool can_move = !group_objects.empty();
 
     // Extruders the model really prints with.
-    std::vector<bool> used(slots, false);
-    const auto mark = [&used](int extruder) {
-        const int e = extruder <= 0 ? 1 : extruder;
-        if (static_cast<size_t>(e) <= used.size())
-            used[static_cast<size_t>(e) - 1] = true;
-    };
+    std::vector<bool> used;
     if (can_move) {
-        for (ModelObject* object : group_objects) {
-            const ConfigItem* object_extruder = object->object_settings.items.find("extruder");
-            const int object_e = object_extruder ? object_extruder->get<int>() : 0;
-            for (ModelVolume* volume : object->volumes) {
-                if (volume == nullptr || !volume->is_model_part())
-                    continue;
-                const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
-                mark(v.has_value() && v->get<int>() > 0 ? v->get<int>() : object_e);
-                if (volume->is_mm_painted()) {
-                    const std::vector<bool>& states = volume->mm_segmentation_facets.get_data().used_states;
-                    for (size_t s = 1; s < states.size() && s <= slots; ++s)
-                        if (states[s])
-                            used[s - 1] = true;
-                }
-            }
-        }
+        used = ModelColors::printing_extruders(*config_container, group_objects);
     }
+    used.resize(slots);
 
     std::vector<CI::Rgba> current(slots);
     std::vector<std::optional<CI::Rgba>> loaded(slots);
@@ -1178,66 +1136,15 @@ void ProjectInteractor::apply_extruder_mapping(
     if (project == nullptr || project->find_config_container(config_container_id) == nullptr) {
         return;
     }
-    const std::vector<ModelObject*> group_objects = color_group_objects(*project, config_container_id);
-    const size_t slots = new_extruder_of.size();
-    const auto remap = [&new_extruder_of](int extruder) {
-        return extruder >= 1 && static_cast<size_t>(extruder) <= new_extruder_of.size() ?
-            static_cast<int>(new_extruder_of[static_cast<size_t>(extruder) - 1]) :
-            extruder;
-    };
-    std::map<TriangleStateType, TriangleStateType> state_remap;
-    for (size_t i = 0; i < slots; ++i) {
-        const size_t from = i + 1, to = new_extruder_of[i];
-        if (from != to && from < TRIANGLE_STATE_TYPE_COUNT && to < TRIANGLE_STATE_TYPE_COUNT)
-            state_remap.emplace(static_cast<TriangleStateType>(from), static_cast<TriangleStateType>(to));
-    }
-
-    ElementRefs painted_volumes;
-    for (ModelObject* object : group_objects) {
-        // An object without an extruder prints with extruder 1: it moves too.
-        ConfigItem& object_extruder = object->object_settings.items.opt("extruder");
-        const int object_e = object_extruder.get<int>() <= 0 ? 1 : object_extruder.get<int>();
-        if (remap(object_e) != object_e || object_extruder.get<int>() > 0)
-            object_extruder.set(remap(object_e));
-        for (ModelVolume* volume : object->volumes) {
-            if (volume == nullptr)
-                continue;
-            if (const std::optional<ConfigItem> v = volume->volume_settings.overrides.get("extruder");
-                v.has_value() && v->get<int>() > 0)
-                volume->volume_settings.overrides.set("extruder", remap(v->get<int>()));
-            if (!state_remap.empty() && volume->is_mm_painted())
-                painted_volumes.emplace_back(object->id().id, 0, volume->id().id);
+    ExtruderTargets targets;
+    for (size_t i = 0; i < new_extruder_of.size(); ++i) {
+        const unsigned int extruder = static_cast<unsigned int>(i + 1);
+        if (new_extruder_of[i] != extruder) {
+            targets.emplace(extruder, new_extruder_of[i]);
         }
     }
-    m_scene_interactor.modify_facets_annotations(
-        painted_volumes,
-        Domain::FacetsAnnotationKind::MultiMaterial,
-        [&state_remap](const Domain::ElementRef&, ModelVolume& volume)
-        {
-            Algorithms::TriangleSelector selector(volume.mesh());
-            selector.deserialize(volume.mm_segmentation_facets.get_data(), false);
-            selector.remap_states(state_remap);
-            volume.mm_segmentation_facets.set_data(selector.serialize());
-            return true;
-        }
-    );
-
-    // ColorSlicer: a head that now prints a color has to be enabled (PrusaSlicer 3 beta can disable
-    // extruders); the heads already enabled stay so.
-    const std::vector<bool> used_now = m_extruder_interactor.used_extruders(project_id, config_container_id);
-    std::vector<bool> enabled(used_now.size(), false);
-    bool enable_more = false;
-    for (size_t i = 0; i < used_now.size(); ++i) {
-        enabled[i] = m_extruder_interactor.is_extruder_enabled(
-            project_id, config_container_id, static_cast<unsigned int>(i + 1)
-        );
-        if (used_now[i] && !enabled[i]) {
-            enabled[i]  = true;
-            enable_more = true;
-        }
-    }
-    if (enable_more) {
-        m_extruder_interactor.merge_extruders(project_id, config_container_id, {}, enabled);
+    if (!targets.empty()) {
+        ModelColors::move_to_extruders(*this, project_id, config_container_id, targets);
     }
 }
 

@@ -24592,6 +24592,15 @@ msgstr "Colores sincronizados con la impresora."
 msgid "Colors synced with the printer: {}."
 msgstr "Colores sincronizados con la impresora: {}."
 
+#. TRN ColorSlicer notification. {} is a list of extruder numbers, like "2, 4".
+#: src/slic3r-shared/src/Slic3r/Biz/PhysicalPrinter/PhysicalPrinterInteractor.cpp:615
+msgid ""
+"Extruders left off (no print profile fits their nozzles with the others): "
+"{}."
+msgstr ""
+"Extrusores apagados (ningún perfil de impresión sirve para sus boquillas "
+"junto con las demás): {}."
+
 #. TRN Error shown when no print host implementation matches the printer
 #. settings.
 #: src/slic3r-shared/src/Slic3r/Biz/PhysicalPrinter/PhysicalPrinterInteractor.cpp:1181

@@ -95,6 +95,21 @@ std::set<unsigned int> painted_extruders(const Domain::ModelVolume& volume)
     return ids;
 }
 
+/// References of all the usages, each one once.
+template <typename Refs>
+Refs collect_unique(const std::vector<ExtruderUsage>& usages, Refs ExtruderUsage::* refs)
+{
+    Refs result;
+    for (const ExtruderUsage& usage : usages) {
+        for (const auto& ref : usage.*refs) {
+            if (std::ranges::find(result, ref) == result.end()) {
+                result.push_back(ref);
+            }
+        }
+    }
+    return result;
+}
+
 bool changes_extruder(const Domain::CustomGCode::Item& item)
 {
     using Domain::CustomGCode::Type;
@@ -147,7 +162,7 @@ void retarget(VirtualExtruder& mix, const ExtruderTargets& targets)
     }
 }
 
-void remap_extruders(ConfigBox& box, const ExtruderTargets& replacements)
+void replace_extruders(ConfigBox& box, const ExtruderTargets& replacements)
 {
     const auto remap = [&](ConfigItem& item)
     {
@@ -166,7 +181,7 @@ void remap_extruders(ConfigBox& box, const ExtruderTargets& replacements)
     }
 }
 
-void remap_extruders(Domain::CustomGCode::Info& custom_gcode, const ExtruderTargets& replacements)
+void replace_extruders(Domain::CustomGCode::Info& custom_gcode, const ExtruderTargets& replacements)
 {
     for (Domain::CustomGCode::Item& item : custom_gcode.gcodes) {
         const auto it = replacements.find(static_cast<unsigned int>(item.extruder));
@@ -534,14 +549,54 @@ void ExtruderInteractor::merge_extruders(
     const std::vector<bool>& enabled
 )
 {
+    m_preset_interactor.set_enabled_extruders(enabled);
+    retarget_usages(
+        project_id,
+        config_container_id,
+        find_usages(project_id, config_container_id, enabled),
+        targets
+    );
+}
+
+void ExtruderInteractor::remap_extruders(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const ExtruderTargets& targets
+)
+{
+    const ConfigContainer& config_container =
+        *m_workbench.project(project_id).find_config_container(config_container_id);
+    const std::vector<bool> none(physical_slot_count(config_container));
+    retarget_usages(
+        project_id,
+        config_container_id,
+        find_usages(project_id, config_container_id, none),
+        targets
+    );
+}
+
+void ExtruderInteractor::remap_extruders(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const std::vector<ExtruderUsage>& usages,
+    const ExtruderTargets& targets
+)
+{
+    retarget_usages(project_id, config_container_id, usages, targets);
+}
+
+void ExtruderInteractor::retarget_usages(
+    SelectionId project_id,
+    SelectionId config_container_id,
+    const std::vector<ExtruderUsage>& usages,
+    const ExtruderTargets& targets
+)
+{
     using Domain::TriangleSelector::TriangleStateType;
 
     Project& project                  = m_workbench.project(project_id);
     ConfigContainer& config_container = *project.find_config_container(config_container_id);
-
-    m_preset_interactor.set_enabled_extruders(enabled);
-    const std::vector<ExtruderUsage> usages = find_usages(project_id, config_container_id, enabled);
-    ExtruderTargets replacements            = make_replacements(usages, targets);
+    ExtruderTargets replacements      = make_replacements(usages, targets);
 
     VirtualExtruders mixes;
     for (VirtualExtruder mix : config_container.virtual_extruders()) {
@@ -556,47 +611,40 @@ void ExtruderInteractor::merge_extruders(
     }
     mixes = Algorithms::VirtualExtruder::normalize_virtual_extruders(mixes);
 
-    Domain::ElementRefs painted_volumes;
-    for (const ExtruderUsage& usage : usages) {
-        for (const std::string& key : usage.features) {
-            const Domain::ConfigItem& item =
-                config_container.selected_preset().print.config_box().items.opt(key);
-            const auto target = replacements.find(static_cast<unsigned int>(item.get<int>()));
-            if (target != replacements.end()) {
-                m_preset_interactor
-                    .set_item_value(item, Domain::ConfigValue{static_cast<int>(target->second)});
-            }
+    // Whatever uses more extruders is in more usages, it must be re-pointed only once.
+    for (const std::string& key : collect_unique(usages, &ExtruderUsage::features)) {
+        const Domain::ConfigItem& item =
+            config_container.selected_preset().print.config_box().items.opt(key);
+        const auto target = replacements.find(static_cast<unsigned int>(item.get<int>()));
+        if (target != replacements.end()) {
+            m_preset_interactor
+                .set_item_value(item, Domain::ConfigValue{static_cast<int>(target->second)});
         }
-        for (const Domain::ElementRef& ref : usage.objects) {
-            if (ref.has_volume()) {
-                remap_extruders(
-                    project.find_volume_by_id(ref.object_id, ref.volume_id)->volume_settings,
-                    replacements
-                );
-            } else {
-                remap_extruders(
-                    project.find_object_by_id(ref.object_id)->object_settings,
-                    replacements
-                );
-            }
-        }
-        for (const HeightRangeRef& ref : usage.height_ranges) {
-            remap_extruders(
-                project.find_object_by_id(ref.object_id)->layer_config_ranges.at(ref.range),
+    }
+    for (const Domain::ElementRef& ref : collect_unique(usages, &ExtruderUsage::objects)) {
+        if (ref.has_volume()) {
+            replace_extruders(
+                project.find_volume_by_id(ref.object_id, ref.volume_id)->volume_settings,
+                replacements
+            );
+        } else {
+            replace_extruders(
+                project.find_object_by_id(ref.object_id)->object_settings,
                 replacements
             );
         }
-        for (const Domain::BedRef& ref : usage.tool_change_beds) {
-            Domain::CustomGCode::Info custom_gcode =
-                *config_container.find_bed_instance(ref.instance_id).custom_gcode;
-            remap_extruders(custom_gcode, replacements);
-            m_scene_interactor.update_custom_gcode({project_id, ref.instance_id}, custom_gcode);
-        }
-        painted_volumes.insert(
-            painted_volumes.end(),
-            usage.painted_volumes.begin(),
-            usage.painted_volumes.end()
+    }
+    for (const HeightRangeRef& ref : collect_unique(usages, &ExtruderUsage::height_ranges)) {
+        replace_extruders(
+            project.find_object_by_id(ref.object_id)->layer_config_ranges.at(ref.range),
+            replacements
         );
+    }
+    for (const Domain::BedRef& ref : collect_unique(usages, &ExtruderUsage::tool_change_beds)) {
+        Domain::CustomGCode::Info custom_gcode =
+            *config_container.find_bed_instance(ref.instance_id).custom_gcode;
+        replace_extruders(custom_gcode, replacements);
+        m_scene_interactor.update_custom_gcode({project_id, ref.instance_id}, custom_gcode);
     }
 
     if (auto* macros = std::get_if<Domain::MacroOverridesMapFDM>(
@@ -604,12 +652,10 @@ void ExtruderInteractor::merge_extruders(
         ))
     {
         for (Domain::MacroOverridesLayerFDM& layer : *macros | std::views::values) {
-            remap_extruders(layer.overrides, replacements);
+            replace_extruders(layer.overrides, replacements);
         }
     }
 
-    std::ranges::sort(painted_volumes);
-    painted_volumes.erase(std::ranges::unique(painted_volumes).begin(), painted_volumes.end());
     std::map<TriangleStateType, TriangleStateType> painting_remap;
     for (const auto& [id, target] : replacements) {
         if (id < TRIANGLE_STATE_TYPE_COUNT) {
@@ -620,7 +666,7 @@ void ExtruderInteractor::merge_extruders(
         }
     }
     m_scene_interactor.modify_facets_annotations(
-        painted_volumes,
+        collect_unique(usages, &ExtruderUsage::painted_volumes),
         Domain::FacetsAnnotationKind::MultiMaterial,
         [&painting_remap](const Domain::ElementRef&, Domain::ModelVolume& volume)
         {
