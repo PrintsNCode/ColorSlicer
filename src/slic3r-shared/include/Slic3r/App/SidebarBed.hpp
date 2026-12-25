@@ -82,6 +82,7 @@ public:
     PrinterAdvancedSettingsDialog& printer_advanced_settings_dialog();
 
 private:
+    void sync_colors();
     void refresh_preset_combobox_label_color();
     void update_color_mix_visibility();
     void update_purging_volumes_button_visibility();

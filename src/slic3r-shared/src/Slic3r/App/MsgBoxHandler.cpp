@@ -1,5 +1,6 @@
 #include "Slic3r/App/MsgBoxHandler.hpp"
 
+#include "Slic3r/Biz/ColorSyncLogic.hpp"
 #include "Slic3r/Biz/I18N.hpp"
 
 #include "Slic3r/App/Navigator.hpp"
@@ -8,6 +9,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/InputTextField.hpp"
 #include "Slic3r/App/Yoga/RootItem.hpp"
+#include "Slic3r/App/ColorSyncDialog.hpp"
 #include "Slic3r/App/ExtruderMergeDialog.hpp"
 #include "Slic3r/App/NumberEntryDialog.hpp"
 #include "Slic3r/App/OpenFiles/OpenFilesDialog.hpp"
@@ -337,6 +339,17 @@ void MsgBoxHandler::merge_extruders(
     ASSERT(!m_current_modal, "There is already modal window opened");
     m_current_modal = m_root_item.emplace_back<
         ExtruderMergeDialog>(project_interactor, usages, enabled, std::move(done), m_navigator);
+}
+
+void MsgBoxHandler::sync_colors(
+    Biz::ProjectInteractor& project_interactor,
+    Biz::ColorSyncLogic::ColorSync sync,
+    std::function<void(const Biz::ExtruderTargets&)> done
+)
+{
+    ASSERT(!m_current_modal, "There is already modal window opened");
+    m_current_modal = m_root_item.emplace_back<
+        ColorSyncDialog>(project_interactor, std::move(sync), std::move(done), m_navigator);
 }
 
 void MsgBoxHandler::open_modal()

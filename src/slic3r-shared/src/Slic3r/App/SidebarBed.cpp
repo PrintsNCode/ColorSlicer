@@ -12,6 +12,7 @@
 #include "Slic3r/App/ColorMix/ColorMixDialog.hpp"
 #include "Slic3r/App/PrinterAdvancedSettingsDialog.hpp"
 
+#include "Slic3r/Biz/ColorSyncLogic.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
@@ -109,6 +110,17 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
             m_navigator.set_opened_dialog(m_advanced_dialog);
         }
     };
+    LayoutButton* button_sync_colors = preset_row->emplace_back<LayoutButton>(
+        std::string{},
+        Render::Icon::Reload,
+        // TRN Tooltip of a button, it sets the extruders to the filaments loaded in the printer.
+        Biz::_u8L("Sync colors with the printer")
+    );
+    button_sync_colors->set_object_name("SyncColorsButton");
+    button_sync_colors->set_background_color(Platform::Color::ButtonTransparent);
+    button_sync_colors->set_content_padding(5_fpx);
+    button_sync_colors->callbacks().action = [this] { sync_colors(); };
+
     m_advanced_dialog->callbacks().opened = [button_advanced_setting]
     { button_advanced_setting->set_checked(true); };
     m_advanced_dialog->callbacks().closed = [button_advanced_setting]
@@ -266,6 +278,31 @@ void SidebarBed::on_selected_bed_instances_changed(
     ASSERT(bed_instance);
 
     m_bed_name->set_text(bed_instance->name());
+}
+
+void SidebarBed::sync_colors()
+{
+    tl::expected<Biz::ColorSyncLogic::ColorSync, std::string> sync =
+        Biz::ColorSyncLogic::prepare(m_project_interactor);
+    if (!sync.has_value()) {
+        if (!sync.error().empty()) {
+            m_project_interactor.physical_printer_interactor().printer_preset_selector().warn(
+                sync.error()
+            );
+        }
+        return;
+    }
+    if (m_project_interactor.selected_project().model().objects.empty()) {
+        // There is nothing to print yet, so no color to ask about.
+        Biz::ColorSyncLogic::apply(m_project_interactor, *sync, {});
+        return;
+    }
+    m_navigator.sync_colors(
+        m_project_interactor,
+        *sync,
+        [this, sync = *sync](const Biz::ExtruderTargets& targets)
+        { Biz::ColorSyncLogic::apply(m_project_interactor, sync, targets); }
+    );
 }
 
 void SidebarBed::refresh_preset_combobox_label_color()

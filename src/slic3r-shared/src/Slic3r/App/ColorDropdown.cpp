@@ -186,7 +186,8 @@ void ColorDropdown::reload_items()
 
     const SelectionId container_id = m_project_interactor.selected_config_container_id();
 
-    const std::vector<ColorRGB> slot_colors =
+    const std::vector<ColorRGB> slot_colors = m_extruder_colors.has_value() ?
+        *m_extruder_colors :
         m_project_interactor.project_settings_interactor().get_colors(
             m_project_interactor.selected_project_id(),
             container_id
@@ -234,6 +235,12 @@ ColorDropdown::set_extruder_enabled_fn(std::function<bool(int extruder_id)> is_e
 {
     m_is_extruder_enabled = std::move(is_extruder_enabled);
     reload();
+}
+
+void ColorDropdown::set_extruder_colors(std::vector<ColorRGB> colors)
+{
+    m_extruder_colors = std::move(colors);
+    reload_items();
 }
 
 void ColorDropdown::set_items(

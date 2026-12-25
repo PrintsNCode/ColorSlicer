@@ -5,6 +5,7 @@
 #include "Slic3r/App/Platform/AbstractRenderCanvas.hpp"
 #include "Slic3r/App/AppServices.hpp"
 #include "Slic3r/App/AppConfigInteractor.hpp"
+#include "Slic3r/Biz/ColorSyncLogic.hpp"
 #include "Slic3r/Biz/FileOpen/FileOpeningInteractor.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 
@@ -335,6 +336,18 @@ void Navigator::merge_extruders(
     current_render_module()
         ->msg_box_handler()
         ->merge_extruders(project_interactor, usages, enabled, std::move(done));
+    set_modal_dialog(ModalDialog::MsgBox);
+}
+
+void Navigator::sync_colors(
+    Biz::ProjectInteractor& project_interactor,
+    Biz::ColorSyncLogic::ColorSync sync,
+    std::function<void(const Biz::ExtruderTargets&)> done
+)
+{
+    current_render_module()
+        ->msg_box_handler()
+        ->sync_colors(project_interactor, std::move(sync), std::move(done));
     set_modal_dialog(ModalDialog::MsgBox);
 }
 

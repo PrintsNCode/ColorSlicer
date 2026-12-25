@@ -311,6 +311,48 @@ TEST_CASE_METHOD(
 
 TEST_CASE_METHOD(
     ExtruderInteractorFixture,
+    "Remapping extruders can swap them",
+    "[ExtruderInteractor]"
+)
+{
+    using Slic3r::Domain::TriangleSelector::TriangleStateType;
+
+    Slic3r::Domain::ConfigContainer& config_container =
+        project_interactor.selected_config_container();
+    Slic3r::Domain::ModelObject* object =
+        project_interactor.selected_project().model().add_object();
+    Slic3r::Domain::ModelVolume* volume = Slic3r::Biz::Algorithms::ModelObject::
+        add_volume(object, Slic3r::Biz::Algorithms::TriangleMesh::make_cube(10., 10., 10.));
+    object->add_instance()->set_last_bed(
+        {config_container.id().id, config_container.bed_instances().front()->id().id}
+    );
+    // The object uses both extruders, each of the uses is re-pointed only once.
+    object->object_settings.items.opt("extruder").set(1);
+    object->object_settings.overrides.set("infill_extruder", 2);
+    Slic3r::Biz::Algorithms::TriangleSelector selector(volume->mesh());
+    selector.set_facet(0, TriangleStateType::Extruder1);
+    selector.set_facet(1, TriangleStateType::Extruder2);
+    selector.set_facet(2, TriangleStateType::Extruder3);
+    volume->mm_segmentation_facets.set_data(selector.serialize());
+    const std::vector<bool> enabled = selected_preset().enabled_extruders;
+
+    project_interactor.extruder_interactor().remap_extruders(
+        project_interactor.selected_project_id(),
+        config_container.id().id,
+        {{1, 2}, {2, 1}}
+    );
+
+    CHECK(object->object_settings.items.opt("extruder").get<int>() == 2);
+    CHECK(object->object_settings.overrides.get("infill_extruder")->get<int>() == 1);
+    CHECK(volume->mm_segmentation_facets.get_triangle_as_string(0) == "8");
+    CHECK(volume->mm_segmentation_facets.get_triangle_as_string(1) == "4");
+    CHECK(volume->mm_segmentation_facets.get_triangle_as_string(2) == "0C");
+    CHECK(selected_preset().print.config_box().items.opt("perimeter_extruder").get<int>() == 2);
+    CHECK(selected_preset().enabled_extruders == enabled);
+}
+
+TEST_CASE_METHOD(
+    ExtruderInteractorFixture,
     "Merging extruders re-points their uses",
     "[ExtruderInteractor]"
 )

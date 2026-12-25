@@ -10,6 +10,7 @@
 #include "Slic3r/Biz/Platform/PlatformServices.hpp"
 #include "Slic3r/Biz/SecretStoreDummy.hpp"
 #include "Slic3r/Biz/AppInstance/AppInstanceMessageHandlerFactory.hpp"
+#include "Slic3r/Biz/ColorSyncLogic.hpp"
 #include "Slic3r/Biz/Connect/ConnectMessageHandler.hpp"
 #include "Slic3r/Biz/Preset/HwConfigEvaluator.hpp"
 #include "Slic3r/Biz/Preset/PrinterPresetSelector.hpp"
@@ -1940,4 +1941,158 @@ TEST_CASE_METHOD(
         presets()
             .has_common_print_preset(std::vector<bool>(selected_preset().materials.size(), true))
     );
+}
+
+namespace {
+
+/// A Connect printer with more extruders is selected, the project has one object.
+struct ColorSyncFixture : ConnectSelectPrinterFixture
+{
+    static constexpr const char* UUID = "c0ffee00-0000-0000-0000-000000000001";
+
+    ColorSyncFixture()
+    {
+        project_interactor->set_undo_provider(std::make_unique<Slic3r::Biz::NoopUndoProvider>());
+    }
+
+    /// @param colors Loaded in the printer by extruder, an empty one is not reported.
+    void select_printer(const std::vector<std::string>& colors)
+    {
+        Slic3r::Domain::Preset::HwPrinterConfig hw_config = current_hw_config();
+        hw_config.tool_count                              = 4;
+        hw_config.tools.resize(4, hw_config.tools.front());
+        add_connect_printer(UUID, hw_config);
+        for (size_t i = 0; i < colors.size(); ++i) {
+            if (!colors[i].empty()) {
+                connect_tool(i)["material_package_instance"]["package"]["material"] = {
+                    {"type", "PLA"},
+                    {"primary_color", {{"color_rgba", colors[i]}}}
+                };
+            }
+        }
+        select_from_connect(UUID, [&] { return physical_printers().selected_uuid() == UUID; });
+        REQUIRE(physical_printers().is_connect_printer_selected());
+        REQUIRE(current_hw_config().material_slot_count() == 4);
+    }
+
+    void set_project_colors(const std::vector<std::string>& colors)
+    {
+        for (size_t i = 0; i < colors.size(); ++i) {
+            project_interactor->project_settings_interactor().set_color_from_user(
+                project_interactor->selected_project_id(),
+                project_interactor->selected_config_container_id(),
+                static_cast<int>(i),
+                colors[i]
+            );
+        }
+    }
+
+    std::vector<std::string> project_colors()
+    {
+        std::vector<std::string> colors = selected_config_container()
+                                              .project_settings()
+                                              .items.opt("extruder_colour")
+                                              .get<std::vector<std::string>>();
+        colors.resize(4);
+        return colors;
+    }
+
+    Slic3r::Domain::ModelObject& add_object(int extruder)
+    {
+        Slic3r::Domain::ModelObject* object =
+            project_interactor->selected_project().model().add_object();
+        Slic3r::Biz::Algorithms::ModelObject::
+            add_volume(object, Slic3r::Biz::Algorithms::TriangleMesh::make_cube(10., 10., 10.));
+        object->add_instance()->set_last_bed(
+            {selected_config_container().id().id,
+             selected_config_container().bed_instances().front()->id().id}
+        );
+        object->object_settings.items.opt("extruder").set(extruder);
+        return *object;
+    }
+
+    std::vector<bool> enabled_extruders()
+    {
+        std::vector<bool> result;
+        for (size_t i = 0; i < 4; ++i) {
+            result.push_back(selected_config_container().selected_preset().is_extruder_enabled(i));
+        }
+        return result;
+    }
+};
+
+using Strings = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE_METHOD(
+    ColorSyncFixture,
+    "Colors are synced with the filaments loaded in the printer",
+    "[ProjectInteractor][color_sync]"
+)
+{
+    namespace ColorSyncLogic = Slic3r::Biz::ColorSyncLogic;
+
+    select_printer({"#ffffffff", "#0000f0ff", "", "#f00000ff"});
+    set_project_colors({"#FF0000", "#0000FF", "#00FF00", "#123456"});
+    const Slic3r::Domain::ModelObject& red   = add_object(1);
+    const Slic3r::Domain::ModelObject& blue  = add_object(2);
+    const Slic3r::Domain::ModelObject& green = add_object(3);
+    const auto extruder                      = [](const Slic3r::Domain::ModelObject& object)
+    { return object.object_settings.items.opt("extruder").get<int>(); };
+
+    const auto sync = ColorSyncLogic::prepare(*project_interactor);
+    REQUIRE(sync.has_value());
+
+    // The green has no similar filament, it gets the one which is left.
+    CHECK(sync->targets == Slic3r::Biz::ExtruderTargets{{1, 4}, {2, 2}, {3, 1}});
+    CHECK(ColorSyncLogic::is_similar(*sync, 1, 4));
+    CHECK(ColorSyncLogic::is_similar(*sync, 2, 2));
+    CHECK_FALSE(ColorSyncLogic::is_similar(*sync, 3, 1));
+    CHECK_FALSE(ColorSyncLogic::is_similar(*sync, 3, 3));
+    CHECK(project_colors() == Strings{"#FF0000", "#0000FF", "#00FF00", "#123456"});
+    CHECK(extruder(red) == 1);
+
+    SECTION("the proposed extruders")
+    {
+        ColorSyncLogic::apply(*project_interactor, *sync, sync->targets);
+
+        CHECK(extruder(red) == 4);
+        CHECK(extruder(blue) == 2);
+        CHECK(extruder(green) == 1);
+        // The extruder 3 is not loaded nor used, it keeps its color.
+        CHECK(project_colors() == Strings{"#FFFFFF", "#0000F0", "#00FF00", "#F00000"});
+        CHECK(enabled_extruders() == std::vector<bool>{true, true, false, true});
+    }
+
+    SECTION("a color moved to an extruder without a filament")
+    {
+        ColorSyncLogic::apply(*project_interactor, *sync, {{1, 3}, {2, 2}, {3, 1}});
+
+        CHECK(extruder(red) == 3);
+        CHECK(project_colors() == Strings{"#FFFFFF", "#0000F0", "#FF0000", "#F00000"});
+        CHECK(enabled_extruders() == std::vector<bool>{true, true, true, true});
+    }
+}
+
+TEST_CASE_METHOD(
+    ColorSyncFixture,
+    "Colors are not synced without the filaments of a printer",
+    "[ProjectInteractor][color_sync]"
+)
+{
+    SECTION("no Connect printer is selected")
+    {
+        const auto sync = Slic3r::Biz::ColorSyncLogic::prepare(*project_interactor);
+        REQUIRE_FALSE(sync.has_value());
+        CHECK_FALSE(sync.error().empty());
+    }
+
+    SECTION("the printer reports no color")
+    {
+        select_printer({});
+        const auto sync = Slic3r::Biz::ColorSyncLogic::prepare(*project_interactor);
+        REQUIRE_FALSE(sync.has_value());
+        CHECK_FALSE(sync.error().empty());
+    }
 }

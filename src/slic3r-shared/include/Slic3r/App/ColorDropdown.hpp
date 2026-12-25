@@ -50,6 +50,11 @@ public:
      */
     void set_extruder_enabled_fn(std::function<bool(int extruder_id)> is_extruder_enabled);
 
+    /**
+     * @brief Shows the extruders with the given colors instead of the ones of the project.
+     */
+    void set_extruder_colors(std::vector<Domain::ColorRGB> colors);
+
     std::function<void(std::size_t index)> on_color_selected{[](std::size_t index) {}};
 
     void on_colors_changed(
@@ -109,6 +114,7 @@ private:
     std::vector<Domain::ColorRGBA> m_default_colors;
     std::vector<int> m_extruder_ids;
     std::function<bool(int extruder_id)> m_is_extruder_enabled;
+    std::optional<std::vector<Domain::ColorRGB>> m_extruder_colors;
 };
 
 } // namespace Slic3r::App

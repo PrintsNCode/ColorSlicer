@@ -1,5 +1,6 @@
 #include "Slic3r/Biz/PhysicalPrinter/PhysicalPrinterConfig.hpp"
 
+#include "Slic3r/Biz/Algorithms/Color.hpp"
 #include "Slic3r/Biz/ConnectPrinter/ConnectPrinter.hpp"
 #include "Slic3r/Biz/Preset/IO/HwConfigConnectJson.hpp"
 #include "Slic3r/Biz/I18N.hpp"
@@ -70,7 +71,17 @@ loaded_materials_from_connect_json(std::string_view json, size_t slot_count)
             "/tools/" + std::to_string(slot) + "/material_package_instance/package/material"
         };
         if (printer.contains(path) && printer[path].is_object()) {
-            materials[slot] = {text(printer[path], "type"), text(printer[path], "uuid")};
+            const nlohmann::json& material = printer[path];
+            materials[slot] = {text(material, "type"), text(material, "uuid"), {}};
+
+            Domain::ColorRGBA color;
+            const auto primary_color = material.find("primary_color");
+            if (primary_color != material.end()
+                && primary_color->is_object()
+                && Algorithms::Color::decode_color(text(*primary_color, "color_rgba"), color))
+            {
+                materials[slot].color = Algorithms::Color::encode_color(color);
+            }
         }
     }
     return materials;

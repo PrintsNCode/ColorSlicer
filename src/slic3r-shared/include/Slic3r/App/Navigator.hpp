@@ -18,6 +18,10 @@ namespace Slic3r::Biz {
 class ProjectInteractor;
 } // namespace Slic3r::Biz
 
+namespace Slic3r::Biz::ColorSyncLogic {
+struct ColorSync;
+} // namespace Slic3r::Biz::ColorSyncLogic
+
 namespace Slic3r::Biz::FileOpen {
 struct ArchiveFile;
 struct ArchiveSelection;
@@ -175,6 +179,13 @@ public:
         Biz::ProjectInteractor& project_interactor,
         const std::vector<Biz::ExtruderUsage>& usages,
         const std::vector<bool>& enabled,
+        std::function<void(const Biz::ExtruderTargets&)> done
+    );
+
+    /// @brief Asks which extruder prints each color of the project before they are synced.
+    void sync_colors(
+        Biz::ProjectInteractor& project_interactor,
+        Biz::ColorSyncLogic::ColorSync sync,
         std::function<void(const Biz::ExtruderTargets&)> done
     );
 

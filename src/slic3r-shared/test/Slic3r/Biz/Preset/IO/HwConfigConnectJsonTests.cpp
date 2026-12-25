@@ -147,8 +147,8 @@ TEST_CASE("Connect loaded materials are read per slot", "[preset]")
 
     REQUIRE(materials.size() == 6);
     CHECK(materials[0] == LoadedMaterial{});
-    CHECK(materials[1] == LoadedMaterial{"PLA", "f7bf0baf-0419-51ee-89ec-f6fc6020f7b6"});
-    CHECK(materials[3] == LoadedMaterial{"PETG", "421e0d10-0ec7-50c9-927c-7a585e8a15c2"});
+    CHECK(materials[1] == LoadedMaterial{"PLA", "f7bf0baf-0419-51ee-89ec-f6fc6020f7b6", "#008FBE"});
+    CHECK(materials[3] == LoadedMaterial{"PETG", "421e0d10-0ec7-50c9-927c-7a585e8a15c2", "#194C55"});
     CHECK(materials[5] == LoadedMaterial{});
 
     const std::vector<LoadedMaterial> type_only =

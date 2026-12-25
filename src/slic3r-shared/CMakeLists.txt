@@ -219,6 +219,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/ExtruderListDialog.cpp
         include/Slic3r/App/ExtruderListForm.hpp
         src/Slic3r/App/ExtruderListForm.cpp
+        include/Slic3r/App/ColorSyncDialog.hpp
+        src/Slic3r/App/ColorSyncDialog.cpp
         include/Slic3r/App/ExtruderMergeDialog.hpp
         src/Slic3r/App/ExtruderMergeDialog.cpp
         include/Slic3r/App/SidebarPrint.hpp
@@ -1184,6 +1186,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/FileOpen/FileOpeningInteractor.cpp
         include/Slic3r/Biz/MeshExportLogic.hpp
         src/Slic3r/Biz/MeshExportLogic.cpp
+        include/Slic3r/Biz/ColorSyncLogic.hpp
+        src/Slic3r/Biz/ColorSyncLogic.cpp
         include/Slic3r/Biz/VolumeReloadLogic.hpp
         src/Slic3r/Biz/VolumeReloadLogic.cpp
         include/Slic3r/Biz/Format/STL.hpp
