@@ -669,11 +669,13 @@ void PopNotificationCenter::on_status_cache_errors_changed(const Domain::Slicing
     )};
     const std::string header{m_project_interactor.get_project_name(slicing_id.project_id)};
     const Domain::Project& project{m_project_interactor.workbench().project(slicing_id.project_id)};
-    // ColorSlicer: hidden by "Don't show again" (Preferences shows it again).
-    const bool show_disabled_extruder_error =
-        AppServices::instance().app_config_interactor().get<bool>("show_disabled_extruder_error");
     for (const Error& error : errors) {
-        if (error.code == ErrorCode::InvalidExtruders && !show_disabled_extruder_error) {
+        // ColorSlicer: hidden by "Don't show again" (Preferences shows it again).
+        if (error.code == ErrorCode::InvalidExtruders
+            && !AppServices::instance().app_config_interactor().get<bool>(
+                "show_disabled_extruder_error"
+            ))
+        {
             continue;
         }
         std::vector<PopNotificationButtonData> buttons;
