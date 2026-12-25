@@ -2,6 +2,7 @@
 
 #include <map>
 #include "Slic3r/Biz/IProjectsChangedListener.hpp"
+#include "Slic3r/App/Undo/PrinterGroupHistory.hpp"
 #include "Slic3r/App/Undo/Stack.hpp"
 #include "Slic3r/Biz/IUndoProvider.hpp"
 #include "Slic3r/Domain/SelectionId.hpp"
@@ -65,6 +66,7 @@ public:
     ~Store();
 
     void take_snapshot(Biz::UndoSnapshotType snapshot_type) override;
+    void before_colors_change() override;
     bool is_undo_possible() const override;
     bool is_redo_possible() const override;
     bool is_restoring_snapshot() const override;
@@ -83,6 +85,15 @@ public:
 
 private:
     std::map<Domain::SelectionId, Stack> m_stacks;
+
+    /// ColorSlicer: what undo brings back besides the snapshots, by project.
+    struct Histories
+    {
+        PrinterGroupHistory<ExtruderColors> colors;
+        PrinterGroupHistory<LayerCodes> layer_codes;
+    };
+
+    std::map<Domain::SelectionId, Histories> m_histories;
 
     Biz::ProjectInteractor& m_project_interactor;
     Biz::Scene::SceneInteractor& m_scene_interactor;

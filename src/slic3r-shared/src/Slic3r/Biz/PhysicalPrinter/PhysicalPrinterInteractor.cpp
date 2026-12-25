@@ -539,6 +539,9 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         SPDLOG_INFO("Connect color sync: model colors {}", log);
     }
 
+    // Ctrl+Z brings back these colors, the painting and the enabled extruders.
+    m_project_interactor.undo_provider().before_colors_change();
+
     // An unused extruder without filament that is the target of nothing keeps its color; an extruder
     // that received a moved color shows it.
     m_project_interactor.apply_extruder_mapping(project_id, container_id, new_extruder_of);
@@ -594,7 +597,6 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         // TRN ColorSlicer notification. {} is a list like "5 White #FFFFFF" (extruder and color).
         text += "\n" + fmt::format(fmt::runtime(_u8L("Load these filaments: {}.")), load_list);
     }
-    // Ctrl+Z brings back the colors of the project and its painting.
     m_project_interactor.undo_provider().take_snapshot(UndoSnapshotType::EditExtruders);
     // Nothing to do for the user unless filaments have to be loaded: a short message then.
     if (load_list.empty()) {

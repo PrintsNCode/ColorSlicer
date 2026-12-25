@@ -2331,7 +2331,8 @@ static void reload_config_container_after_undo(
         active_instance.transformation       = new_instance.transformation;
         active_instance.print_volume_enabled = new_instance.print_volume_enabled;
         active_instance.wipe_tower           = new_instance.wipe_tower;
-        active_instance.custom_gcode         = new_instance.custom_gcode;
+        // ColorSlicer: the snapshots have no custom_gcode, it was lost. App::Undo::Store brings back the
+        // one of the step.
     }
 }
 

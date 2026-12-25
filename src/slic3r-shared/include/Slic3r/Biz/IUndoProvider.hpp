@@ -146,6 +146,13 @@ public:
 
     virtual void take_snapshot(UndoSnapshotType type) = 0;
 
+    /**
+     * @brief ColorSlicer: the next step changes the colors of the extruders or the tool changes of the
+     * layers, undoing it brings the current ones back. Undo leaves every other change of them as it is, like
+     * the ones of the presets.
+     */
+    virtual void before_colors_change() {}
+
     virtual void select_snapshot(UndoSnapshotSelection::Variant snapshot_variant) = 0;
 
     virtual bool is_undo_possible() const = 0;

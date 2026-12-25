@@ -1,10 +1,103 @@
 #include "Slic3r/App/Undo/Store.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
+#include "Slic3r/Biz/ProjectSettingsInteractor.hpp"
 #include "Slic3r/Biz/Scene/SceneInteractor.hpp"
 #include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/InvokeLaterBag.hpp"
 
 namespace Slic3r::App::Undo {
+
+namespace {
+
+/// ColorSlicer: see PrinterGroupHistory.
+using ColorsByPrinterGroup     = PrinterGroupHistory<ExtruderColors>::Values;
+using LayerCodesByPrinterGroup = PrinterGroupHistory<LayerCodes>::Values;
+
+ColorsByPrinterGroup extruder_colors(const Domain::Project& project)
+{
+    ColorsByPrinterGroup result;
+    for (const std::unique_ptr<Domain::ConfigContainer>& printer_group :
+         project.config_containers())
+    {
+        if (printer_group->print_technology() != Domain::PrinterTechnology::FFF) {
+            continue;
+        }
+        if (const Domain::ConfigItem*
+                colors{printer_group->project_settings().items.find("extruder_colour")})
+        {
+            result.emplace(printer_group->id().id, colors->get<ExtruderColors>());
+        }
+    }
+    return result;
+}
+
+LayerCodesByPrinterGroup layer_codes(const Domain::Project& project)
+{
+    LayerCodesByPrinterGroup result;
+    for (const std::unique_ptr<Domain::ConfigContainer>& printer_group :
+         project.config_containers())
+    {
+        LayerCodes& codes{result[printer_group->id().id]};
+        for (const std::unique_ptr<Domain::BedInstance>& bed : printer_group->bed_instances()) {
+            codes.emplace(bed->id().id, bed->custom_gcode);
+        }
+    }
+    return result;
+}
+
+void set_extruder_colors(
+    Biz::ProjectInteractor& project_interactor,
+    Domain::SelectionId project_id,
+    const ColorsByPrinterGroup& new_colors
+)
+{
+    Biz::ProjectSettingsInteractor& settings{project_interactor.project_settings_interactor()};
+    for (const auto& [printer_group_id, colors] :
+         extruder_colors(project_interactor.project(project_id)))
+    {
+        const auto it{new_colors.find(printer_group_id)};
+        if (it == new_colors.end()) {
+            continue;
+        }
+        if (colors.empty()) {
+            // A deleted printer group comes back without any color, it gets the default ones first.
+            settings.on_selected_config_container_changed(project_id, printer_group_id);
+        }
+        const std::size_t count{std::min(colors.size(), it->second.size())};
+        if (colors.empty()
+            || !std::equal(colors.begin(), colors.begin() + count, it->second.begin()))
+        {
+            settings.set_colors_from_connect(project_id, printer_group_id, it->second);
+        }
+    }
+}
+
+void set_layer_codes(
+    Biz::ProjectInteractor& project_interactor,
+    Domain::SelectionId project_id,
+    const LayerCodesByPrinterGroup& new_codes
+)
+{
+    using Domain::CustomGCode::Info;
+    for (const auto& [printer_group_id, beds] : layer_codes(project_interactor.project(project_id)))
+    {
+        const auto printer_group{new_codes.find(printer_group_id)};
+        if (printer_group == new_codes.end()) {
+            continue;
+        }
+        for (const auto& [bed_id, codes] : beds) {
+            const auto bed{printer_group->second.find(bed_id)};
+            if (bed != printer_group->second.end()
+                && bed->second.value_or(Info{}) != codes.value_or(Info{}))
+            {
+                project_interactor.scene_interactor()
+                    .update_custom_gcode({project_id, bed_id}, bed->second.value_or(Info{}));
+            }
+        }
+    }
+}
+
+} // namespace
 
 Store::Store(
     Biz::ProjectInteractor& project_interactor
@@ -329,6 +422,15 @@ void Store::select_snapshot(Biz::UndoSnapshotSelection::Variant snapshot_variant
 
     Domain::Project& project{m_project_interactor.project(project_id)};
 
+    const std::size_t step_id{snapshots.at(*index_to_load).id};
+    Histories& histories{m_histories[project_id]};
+    const ColorsByPrinterGroup new_colors{
+        histories.colors.on_step_selected(step_id, extruder_colors(project))
+    };
+    const LayerCodesByPrinterGroup new_layer_codes{
+        histories.layer_codes.on_step_selected(step_id, layer_codes(project))
+    };
+
     LoadedSnapshot loaded_snapshot{stack.load_and_select_snapshot(
         project_id,
         snapshots.at(*index_to_load),
@@ -364,6 +466,8 @@ void Store::select_snapshot(Biz::UndoSnapshotSelection::Variant snapshot_variant
     m_gizmo_controller->set_tools_state(loaded_snapshot.tools_state);
 
     listener_notifications.invoke_now();
+    set_extruder_colors(m_project_interactor, project_id, new_colors);
+    set_layer_codes(m_project_interactor, project_id, new_layer_codes);
 
     update_top_bar(project_id, it->second);
 }
@@ -400,12 +504,28 @@ void Store::take_snapshot(Biz::UndoSnapshotType snapshot_type)
         tools_state,
         snapshot_type
     );
+    if (const std::vector<Snapshot>& snapshots{it->second.get_snapshots()}; !snapshots.empty()) {
+        Histories& histories{m_histories[project_id]};
+        histories.colors.on_step_added(snapshots.back().id, extruder_colors(project));
+        histories.layer_codes.on_step_added(snapshots.back().id, layer_codes(project));
+    }
 
     update_top_bar(project_id, it->second);
 
     if (snapshot_type != Biz::UndoSnapshotType::InitializeProject) {
         // Only invalidate non-empty projects
         m_project_interactor.backup_store().invalidate_backup(project_id);
+    }
+}
+
+void Store::before_colors_change()
+{
+    const Domain::SelectionId project_id{m_project_interactor.selected_project_id()};
+    if (m_snapshotting_enabled && m_stacks.contains(project_id)) {
+        const Domain::Project& project{m_workbench.project(project_id)};
+        Histories& histories{m_histories[project_id]};
+        histories.colors.before_change(extruder_colors(project));
+        histories.layer_codes.before_change(layer_codes(project));
     }
 }
 
@@ -450,6 +570,7 @@ void Store::on_project_loaded(Domain::SelectionId project_id)
 void Store::on_project_removed(Domain::SelectionId project_id)
 {
     m_stacks.erase(project_id);
+    m_histories.erase(project_id);
 }
 
 void Store::on_selected_project_changed_final(Domain::SelectionId project_id)

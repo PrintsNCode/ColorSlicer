@@ -278,6 +278,8 @@ void ExtruderListForm::confirm()
 
 void ExtruderListForm::apply(const Biz::ExtruderTargets& targets)
 {
+    // ColorSlicer: undo brings back the tool changes of the layers which go to other extruders.
+    m_project_interactor.undo_provider().before_colors_change();
     m_project_interactor.extruder_interactor().merge_extruders(
         m_project_interactor.selected_project_id(),
         m_project_interactor.selected_config_container_id(),

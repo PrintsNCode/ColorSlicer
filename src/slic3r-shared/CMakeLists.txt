@@ -1316,6 +1316,8 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/App/Undo/Store.hpp
         src/Slic3r/App/Undo/Store.cpp
+        include/Slic3r/App/Undo/PrinterGroupHistory.hpp
+        src/Slic3r/App/Undo/PrinterGroupHistory.cpp
         include/Slic3r/App/Undo/BedSelectionState.hpp
         src/Slic3r/App/Undo/BedSelectionState.cpp
         include/Slic3r/App/Undo/Stack.hpp
@@ -1770,6 +1772,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/App/Config/ConfigItemComboBoxTests.cpp
             test/Slic3r/App/Config/FavoriteButtonTests.cpp
 
+            test/Slic3r/App/Undo/PrinterGroupHistoryTests.cpp
             test/Slic3r/App/Undo/ToolStateSerializeTests.cpp
 
             test/Slic3r/App/Scene/Node.cpp
