@@ -66,7 +66,7 @@ public:
 
 private:
     /// ColorSlicer: centers the instances of @p not_arranged on the bed of @p beds they overlap
-    /// most (or the first one); returns the centered ones.
+    /// most, one which would touch another object stays where it is; returns the centered ones.
     std::set<Domain::ElementRef> center_not_arranged(
         Domain::SelectionId project_id,
         const Domain::BedRefs& beds,

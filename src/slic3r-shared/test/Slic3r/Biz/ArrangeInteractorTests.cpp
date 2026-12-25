@@ -349,6 +349,10 @@ TEST_CASE_METHOD(
     "ColorSlicer: an object which fits no free place is centered on the bed it overlaps",
     "[ArrangeInteractor][ColorSlicer]")
 {
+    // Nothing else is there.
+    REQUIRE(scene_interactor.delete_object(
+        project->find_object_by_id(initial_instance->get_object()->id().id)
+    ));
     // Wider than the bed: arranging can't place it, it used to stay where it was.
     const Domain::ModelInstance* large{add_cube(1.6)};
     const Domain::BedRef bed_ref{
@@ -374,4 +378,26 @@ TEST_CASE_METHOD(
     CHECK(std::abs(center.y() - geometry->center.y()) < 0.01);
     CHECK(std::abs(box.min.z()) < 0.01);
     CHECK(arrange_listener.not_arranged.empty());
+}
+
+TEST_CASE_METHOD(
+    ArrangeInteractorFixture,
+    "ColorSlicer: an object which fits no free place is not put on another one",
+    "[ArrangeInteractor][ColorSlicer]")
+{
+    const Domain::ModelInstance* large{add_cube(1.6)};
+    const Domain::ModelInstance* small_one{add_cube(0.1)};
+    const Domain::Vec3d offset_before{large->get_offset()};
+
+    std::vector<Biz::BedToArrange> beds;
+    Biz::BedToArrange bed{
+        {config_container->id().id, config_container->bed_instances().front()->id().id},
+        config_container->bed_instances().front()->index()
+    };
+    bed.arrangeable = {large, small_one};
+    beds.push_back(bed);
+    run_arrange(beds, std::nullopt, {});
+
+    CHECK(large->get_offset().isApprox(offset_before));
+    CHECK(arrange_listener.not_arranged == Domain::ElementRefs{instance_ref(large)});
 }

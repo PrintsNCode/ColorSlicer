@@ -745,46 +745,72 @@ std::set<Domain::ElementRef> ArrangeInteractor::center_not_arranged(
 {
     std::set<Domain::ElementRef> centered;
     const Domain::Project* project = m_workbench.find_project_by_id(project_id);
-    if (project == nullptr || beds.empty()) {
+    if (project == nullptr || not_arranged.empty()) {
         return centered;
     }
-    std::vector<std::pair<Domain::BedRef, FitToBed::BedGeometry>> geometries;
+
+    std::vector<FitToBed::BedGeometry> geometries;
     for (const Domain::BedRef& bed : beds) {
         if (const auto geometry = FitToBed::bed_geometry(*project, bed)) {
-            geometries.emplace_back(bed, *geometry);
+            geometries.push_back(*geometry);
         }
     }
-    if (geometries.empty()) {
-        return centered;
+    std::map<const ModelInstance*, BoundingBox2d> boxes;
+    for (const Domain::ModelObject* object : project->model().objects) {
+        for (const ModelInstance* instance : object->instances) {
+            boxes.emplace(instance, to_2d(FitToBed::instance_box(*instance)));
+        }
     }
+
+    const auto box_around = [](const Domain::Vec2d& center, const Domain::Vec2d& size)
+    { return BoundingBox2d{center - size / 2., center + size / 2.}; };
+    const auto common_area = [](const BoundingBox2d& a, const BoundingBox2d& b)
+    {
+        const Domain::Vec2d size = a.max.cwiseMin(b.max) - a.min.cwiseMax(b.min);
+        return size.x() > 0. && size.y() > 0. ? size.x() * size.y() : 0.;
+    };
+
     Scene::SceneInteractor::ElementTransforms transforms;
     for (const Domain::ElementRef& ref : not_arranged) {
-        if (ref.is_wipe_tower() || !ref.has_instance()) {
-            continue;
-        }
-        const Domain::ModelInstance* instance =
+        const ModelInstance* instance = ref.is_wipe_tower() || !ref.has_instance() ?
+            nullptr :
             project->find_instance_by_id(ref.object_id, ref.instance_id);
         if (instance == nullptr) {
             continue;
         }
-        const Domain::BoundingBox3d box = FitToBed::instance_box(*instance);
-        const FitToBed::BedGeometry* target = &geometries.front().second;
-        double best_overlap = 0.;
-        for (const auto& [bed, geometry] : geometries) {
-            const Domain::Vec2d min = geometry.center - geometry.size / 2.;
-            const Domain::Vec2d max = geometry.center + geometry.size / 2.;
-            const double w = std::min(max.x(), box.max.x()) - std::max(min.x(), box.min.x());
-            const double h = std::min(max.y(), box.max.y()) - std::max(min.y(), box.min.y());
-            const double overlap = w > 0. && h > 0. ? w * h : 0.;
-            if (overlap > best_overlap) {
-                best_overlap = overlap;
-                target = &geometry;
-            }
+        const BoundingBox2d box  = boxes.at(instance);
+        const Domain::Vec2d size = box.max - box.min;
+        std::ranges::stable_sort(
+            geometries,
+            std::greater{},
+            [&](const FitToBed::BedGeometry& bed)
+            { return common_area(box, box_around(bed.center, bed.size)); }
+        );
+        const auto is_free = [&](const FitToBed::BedGeometry& bed)
+        {
+            const BoundingBox2d place = box_around(bed.center, size);
+            return std::ranges::none_of(
+                boxes,
+                [&](const auto& other)
+                { return other.first != instance && common_area(other.second, place) > 0.; }
+            );
+        };
+        const auto bed = std::ranges::find_if(geometries, is_free);
+        if (bed == geometries.end()) {
+            continue;
         }
+
         transforms.emplace(
             Domain::ElementRef{ref.object_id, ref.instance_id},
-            FitToBed::placed_matrix(instance->get_matrix(), box, 1., target->center).matrix()
+            FitToBed::placed_matrix(
+                instance->get_matrix(),
+                FitToBed::instance_box(*instance),
+                1.,
+                bed->center
+            )
+                .matrix()
         );
+        boxes.at(instance) = box_around(bed->center, size);
         centered.insert(ref);
         SPDLOG_INFO(
             "Arrange: object \"{}\" fits no free place, centered on its bed",
@@ -870,7 +896,7 @@ void ArrangeInteractor::arrange(
 
                 // ColorSlicer: an object which fits nowhere with the spacing, brim and wipe tower
                 // (a large one, or one partly off the bed) is centered on the bed it overlaps
-                // most, or on the first bed, instead of staying where it was.
+                // most instead of staying where it was, unless it would end up on another object.
                 ElementRefs not_arranged{get_not_arranged(*result, !config_container_to_add_beds)};
                 const std::set<ElementRef> centered{
                     center_not_arranged(project_id, bed_refs, not_arranged)
