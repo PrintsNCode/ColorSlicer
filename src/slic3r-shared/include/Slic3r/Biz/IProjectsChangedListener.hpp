@@ -21,6 +21,8 @@ public:
     virtual void on_project_save_failed(const std::string& error) {}
     virtual void on_file_load_started() {}
     virtual void on_geometry_only_imported() {}
+    /// ColorSlicer: instead of on_geometry_only_imported() when a file kept its colors.
+    virtual void on_geometry_and_colors_imported() {}
     virtual void on_models_imported(
         Domain::SelectionId project_id,
         const Domain::ElementRefs& instances

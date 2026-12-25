@@ -203,51 +203,62 @@ TEST_CASE("plan_extruders", "[colorimport]")
     }
 }
 
-TEST_CASE("assign_to_targets gives similar colors different extruders", "[colorimport]")
+TEST_CASE("plan_added_colors shares the extruder of a similar color", "[colorimport][ColorSlicer]")
 {
-    const Rgba light_blue{100, 170, 255};
-    const Rgba dark_blue{20, 40, 140};
-    // Loaded filaments: two blues, a red and a white.
-    const std::vector<Rgba> targets{{0, 90, 220}, {230, 30, 30}, {30, 50, 120}, {250, 250, 250}};
+    const std::vector<std::optional<Rgba>>
+        extruders{Rgba{230, 30, 30}, std::nullopt, Rgba{250, 250, 250}};
 
-    const TargetAssignment result = assign_to_targets({light_blue, dark_blue}, {}, targets);
-    REQUIRE(result.target_of_file_color.size() == 2);
-    // Nearest-only would put both blues on the dark blue filament: they must not share one.
-    CHECK(result.target_of_file_color[0] == 1);
-    CHECK(result.target_of_file_color[1] == 3);
+    const AddedColorsPlan plan =
+        plan_added_colors({{255, 255, 255}, {240, 20, 20}}, {}, extruders, {1});
+    CHECK(plan.extruder_of_file_color == std::vector<unsigned>{3, 1});
+    CHECK(plan.taken.empty());
 
-    // Matching shades are not reported as missing colors.
-    const TargetAssignment same = assign_to_targets({Rgba{5, 95, 215}, Rgba{235, 35, 30}}, {}, targets);
-    CHECK(same.target_of_file_color == std::vector<unsigned>{1, 2});
-    CHECK(same.substituted.empty());
+    // Two blues of one file stay apart, only one of them is the blue which is already there.
+    const Rgba blue{0, 90, 220}, other_blue{10, 95, 210};
+    const AddedColorsPlan blues =
+        plan_added_colors({other_blue, blue}, {}, {blue, std::nullopt}, {1});
+    CHECK(blues.extruder_of_file_color == std::vector<unsigned>{2, 1});
+    REQUIRE(blues.taken.size() == 1);
+    CHECK(blues.taken.front() == std::pair<std::size_t, Rgba>{1, other_blue});
 }
 
-TEST_CASE("assign_to_targets keeps the targets and reports missing colors", "[colorimport]")
+TEST_CASE(
+    "plan_added_colors gives free extruders to the other colors",
+    "[colorimport][ColorSlicer]"
+)
 {
-    const Rgba yellow{250, 220, 0};
-    const Rgba white{255, 255, 255};
-    const std::vector<Rgba> targets{{255, 120, 0}, {245, 245, 245}};
+    const Rgba red{230, 30, 30}, blue{0, 0, 255}, green{0, 200, 0}, gray{128, 128, 128};
+    const std::vector<std::optional<Rgba>> extruders{red, std::nullopt, std::nullopt};
 
-    const TargetAssignment result = assign_to_targets({yellow, white}, {}, targets);
-    CHECK(result.target_of_file_color[0] == 1); // yellow is printed orange
-    CHECK(result.target_of_file_color[1] == 2);
-    REQUIRE(result.substituted.size() == 1);
-    CHECK(result.substituted.front() == 0);
+    // The color the model does not use takes no extruder.
+    const AddedColorsPlan plan =
+        plan_added_colors({gray, blue, green, red}, {false, true, true, true}, extruders, {1, 2});
+    CHECK(plan.extruder_of_file_color == std::vector<unsigned>{0, 2, 3, 1});
+    CHECK(plan.taken == std::vector<std::pair<std::size_t, Rgba>>{{1, blue}, {2, green}});
+
+    // Only the free ones are taken, the nearest color is for the rest.
+    const Rgba dark_blue{0, 0, 120};
+    const AddedColorsPlan full = plan_added_colors({green, blue, dark_blue}, {}, extruders, {1});
+    CHECK(full.extruder_of_file_color[0] == 2);
+    CHECK(full.extruder_of_file_color[1] != 0);
+    CHECK(full.extruder_of_file_color[1] != 3);
+    REQUIRE(full.taken.size() == 1);
+    CHECK(full.taken.front() == std::pair<std::size_t, Rgba>{1, green});
+
+    // Nothing is printed yet and there is one extruder: it prints all of them.
+    const AddedColorsPlan single = plan_added_colors({green, blue}, {}, {std::nullopt}, {0});
+    CHECK(single.extruder_of_file_color == std::vector<unsigned>{1, 1});
 }
 
-TEST_CASE("assign_to_targets with more colors than targets and unused colors", "[colorimport]")
+TEST_CASE("plan_added_colors only for similar colors", "[colorimport][ColorSlicer]")
 {
-    const std::vector<Rgba> targets{{255, 0, 0}, {0, 0, 255}};
-    const std::vector<Rgba> file{{250, 10, 10}, {10, 10, 250}, {200, 0, 0}};
+    const Rgba white{250, 250, 250}, gray{128, 128, 128};
+    const std::vector<std::optional<Rgba>> extruders{Rgba{230, 30, 30}, white, std::nullopt};
 
-    const TargetAssignment all_used = assign_to_targets(file, {}, targets);
-    CHECK(all_used.target_of_file_color == std::vector<unsigned>{1, 2, 1});
-
-    // The third color is not used: the first two still get their own target.
-    const TargetAssignment two_used = assign_to_targets(file, {true, true, false}, targets);
-    CHECK(two_used.target_of_file_color == std::vector<unsigned>{1, 2, 1});
-
-    CHECK(assign_to_targets(file, {}, {}).target_of_file_color == std::vector<unsigned>{0, 0, 0});
+    const AddedColorsPlan plan =
+        plan_added_colors({Rgba{255, 255, 255}, gray}, {}, extruders, {2}, true);
+    CHECK(plan.extruder_of_file_color == std::vector<unsigned>{2, 0});
+    CHECK(plan.taken.empty());
 }
 
 TEST_CASE("connect_material_colors reads the color of every loaded filament", "[colorimport]")

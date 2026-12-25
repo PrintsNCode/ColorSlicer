@@ -20791,6 +20791,10 @@ msgstr "Error en la copia de seguridad del proyecto."
 msgid "Imported geometry only."
 msgstr "Solo se ha importado la geometría."
 
+#. TRN ColorSlicer notification header: what was taken from a 3MF added to a project.
+msgid "Imported geometry and colors only."
+msgstr "Solo se han importado la geometría y los colores."
+
 #. TRN Notification body: settings of a 3MF added to a project were not
 #. applied.
 #: src/slic3r-shared/src/Slic3r/App/PopNotification/PopNotificationCenter.cpp:1410

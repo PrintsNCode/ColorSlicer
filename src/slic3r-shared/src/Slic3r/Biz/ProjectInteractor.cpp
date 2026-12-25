@@ -1679,93 +1679,68 @@ void ProjectInteractor::load_models_to_project(
     FileOpen::FileLoadDoneFn on_done
 )
 {
-    load_models_to_project(
-        std::move(paths),
-        FileLoadingLogic::ImportOptions{.temporary_sources = temporary_sources},
-        [on_done = std::move(on_done)](FileOpen::FileLoadResult result, const Domain::ElementRefs&)
-        {
-            if (on_done) {
-                on_done(result);
-            }
-        },
-        m_dialog_provider
-    );
-}
-
-std::string ProjectInteractor::load_models_to_project(
-    std::vector<boost::filesystem::path> paths,
-    const FileLoadingLogic::ImportOptions& import_options,
-    std::function<void(FileOpen::FileLoadResult, const Domain::ElementRefs&)> on_done,
-    IMessageDialogProvider* dialog_provider
-)
-{
-    if (paths.empty()) {
-        if (on_done) {
-            on_done(FileOpen::FileLoadResult::Loaded, {});
-        }
-
-        return {};
-    }
-
-    // A single 3MF added to an empty project (the "Add" / "Import" button) is opened as a project, exactly like
-    // "Open project": a 3MF written by another application then brings its colors and print settings and
-    // starts on the printer with the most tool slots. Into a project that already has objects it is still added.
-    // Files extracted from an archive (temporary_sources) are deleted right after this call, so they are
-    // always imported directly: neither the project load nor the deferred OBJ import below could read them.
-    if (!import_options.temporary_sources && paths.size() == 1
-        && FileLoadingLogic::is_project_file(paths.front().string()) && selected_project_is_empty()) {
-        return this->load_project(
-            paths.front(),
-            EmptyProjectAction::Replace,
-            false,
-            [on_done = std::move(on_done)](FileOpen::FileLoadResult result)
+    auto add_models{[this, temporary_sources](
+                        std::vector<boost::filesystem::path> files,
+                        FileOpen::FileLoadDoneFn done
+                    )
+    {
+        load_models_to_project(
+            std::move(files),
+            FileLoadingLogic::ImportOptions{.temporary_sources = temporary_sources},
+            [done = std::move(done)](FileOpen::FileLoadResult result, const Domain::ElementRefs&)
             {
-                if (on_done) {
-                    on_done(result, {});
+                if (done) {
+                    done(result);
                 }
             },
-            dialog_provider
+            m_dialog_provider
         );
-    }
+    }};
 
-    invoke_listeners<IProjectsChangedListener>([](IProjectsChangedListener* l) {
-        l->on_file_load_started();
-    });
-
-    // A single OBJ with several colors opened in an empty project with a single extruder starts a new
-    // project on the printer with the most tool slots, like a 3MF written by another application.
-    if (!import_options.temporary_sources && paths.size() == 1 && selected_project_is_empty()) {
-        const auto& empty_project = m_workbench.project(selected_project_id());
-        const Domain::BedRef empty_bed = scene_interactor().bed_selection().last_selected_bed();
-        const Domain::ConfigContainer* empty_cc = empty_project.find_config_container(empty_bed.config_container_id);
-        const bool single_extruder = empty_cc == nullptr || empty_cc->selected_preset().hw_config.material_slot_count() <= 1;
+    // ColorSlicer: a single OBJ with several colors added to an empty project with a single extruder
+    // starts a new project on the printer with the most extruders, as a 3MF of another application.
+    // Files of an archive (temporary_sources) are removed right after this call, so they are always
+    // added directly.
+    if (!temporary_sources && paths.size() == 1 && selected_project_is_empty()) {
+        const Domain::ConfigContainer* config_container{
+            m_workbench.project(selected_project_id())
+                .find_config_container(
+                    scene_interactor().bed_selection().last_selected_bed().config_container_id
+                )
+        };
+        const bool single_extruder{
+            config_container == nullptr
+            || config_container->selected_preset().hw_config.material_slot_count() <= 1
+        };
+        std::optional<Domain::ImportedColors> colors;
         if (single_extruder) {
-            if (std::optional<Domain::ImportedColors> colors = FileLoadingLogic::peek_obj_colors(paths.front())) {
-                // The project is replaced from the main thread dispatcher, the same way the result of a
-                // 3MF loading job is delivered, and not inside the file dialog callback: replacing it while
-                // the interface is being drawn leaves the renderer with textures of the removed project.
-                Platform::PlatformServices::instance().main_thread_dispatcher().dispatch_on_main_thread(
-                    [this, paths, import_options, dialog_provider, colors = std::move(*colors),
-                     on_done = std::move(on_done)]() mutable
-                    {
-                        const SelectionId previous_project_id = m_selection.project_id;
-                        FileLoadingLogic::ProjectLoadData colored_project;
-                        colored_project.project.imported_colors() = std::move(colors);
-                        if (this->do_load_project(std::move(colored_project), {}).has_value())
-                            this->remove_project(previous_project_id);
-                        this->import_models_into_selected_project(
-                            std::move(paths), import_options, std::move(on_done), dialog_provider
-                        );
+            colors = FileLoadingLogic::peek_obj_colors(paths.front());
+        }
+        if (colors.has_value()) {
+            // The project is replaced from the main thread dispatcher, the same way the result of a
+            // 3MF loading job is delivered, and not inside the file dialog callback: replacing it while
+            // the interface is being drawn leaves the renderer with textures of the removed project.
+            Platform::PlatformServices::instance().main_thread_dispatcher().dispatch_on_main_thread(
+                [this,
+                 add_models = std::move(add_models),
+                 paths      = std::move(paths),
+                 on_done    = std::move(on_done),
+                 colors     = std::move(*colors)]() mutable
+                {
+                    const SelectionId previous_project_id{selected_project_id()};
+                    FileLoadingLogic::ProjectLoadData colored_project;
+                    colored_project.project.imported_colors() = std::move(colors);
+                    if (do_load_project(std::move(colored_project), {}).has_value()) {
+                        remove_project(previous_project_id);
                     }
-                );
-                return {};
-            }
+                    add_models(std::move(paths), std::move(on_done));
+                }
+            );
+            return;
         }
     }
 
-    return this->import_models_into_selected_project(
-        std::move(paths), import_options, std::move(on_done), dialog_provider
-    );
+    add_models(std::move(paths), std::move(on_done));
 }
 
 const Domain::ConfigContainer* ProjectInteractor::selected_bed_config_container(Domain::BedRef& bed)
@@ -1791,13 +1766,25 @@ const Domain::ConfigContainer* ProjectInteractor::selected_bed_config_container(
     return cc;
 }
 
-std::string ProjectInteractor::import_models_into_selected_project(
+std::string ProjectInteractor::load_models_to_project(
     std::vector<boost::filesystem::path> paths,
     const FileLoadingLogic::ImportOptions& import_options,
     std::function<void(FileOpen::FileLoadResult, const Domain::ElementRefs&)> on_done,
     IMessageDialogProvider* dialog_provider
 )
 {
+    if (paths.empty()) {
+        if (on_done) {
+            on_done(FileOpen::FileLoadResult::Loaded, {});
+        }
+
+        return {};
+    }
+
+    invoke_listeners<IProjectsChangedListener>([](IProjectsChangedListener* l) {
+        l->on_file_load_started();
+    });
+
     const SelectionId project_id{selected_project_id()};
     Domain::BedRef selected_bed{scene_interactor().bed_selection().last_selected_bed()};
     const Domain::ConfigContainer* cc{selected_bed_config_container(selected_bed)};
@@ -1807,8 +1794,12 @@ std::string ProjectInteractor::import_models_into_selected_project(
         std::make_shared<Domain::ElementRefs>()
     };
 
-    auto on_result{[this, project_id, first_path = paths.front(), import_options, added_instances](
-                       std::vector<FileLoadingLogic::ImportedFileData> data
+    auto on_result{[this,
+                    project_id,
+                    first_path = paths.front(),
+                    import_options,
+                    added_instances,
+                    dialog_provider](std::vector<FileLoadingLogic::ImportedFileData> data
                    ) -> FileOpen::FileLoadResult
     {
         if (!project_exists(project_id)) {
@@ -1824,23 +1815,15 @@ std::string ProjectInteractor::import_models_into_selected_project(
         const Domain::BedInstance& bed_instance{
             config_container->find_bed_instance(bed.instance_id)
         };
-        // Colors of files written by other applications are mapped to the nearest extruder colors.
-        std::vector<std::string> extruder_colors;
-        if (const Domain::ConfigItem* item = config_container->project_settings().items.find("extruder_colour"))
-            extruder_colors = item->get<std::vector<std::string>>();
-        const std::size_t material_slots = static_cast<std::size_t>(
-            std::max(static_cast<int>(config_container->selected_preset().hw_config.material_slot_count()), 1)
-        );
-        FileLoadingLogic::ImportOptions options_with_colors{import_options};
-        options_with_colors.extruder_colors = std::move(extruder_colors);
-        options_with_colors.slot_count      = material_slots;
+        // ColorSlicer: extruders for the colors of files written by other applications.
+        const bool has_colors{ModelColors::assign_extruders(*this, data)};
         const FileLoadingLogic::ImportToSceneResult import_result{
             FileLoadingLogic::add_imported_files_to_scene(
                 std::move(data),
                 scene_interactor(),
                 config_container->bed().center()
                     + Biz::Algorithms::Point::to_2d(bed_instance.transformation.get_offset()),
-                options_with_colors
+                import_options
             )
         };
         if (import_result.instances.empty()) {
@@ -1858,7 +1841,7 @@ std::string ProjectInteractor::import_models_into_selected_project(
                 *this,
                 import_result.instances,
                 bed,
-                m_dialog_provider,
+                dialog_provider,
                 UndoSnapshotType::AddObject
             );
         } else {
@@ -1871,8 +1854,8 @@ std::string ProjectInteractor::import_models_into_selected_project(
         }
 
         if (import_result.geometry_only_3mf) {
-            invoke_listeners<IProjectsChangedListener>([](IProjectsChangedListener* l) {
-                l->on_geometry_only_imported();
+            invoke_listeners<IProjectsChangedListener>([has_colors](IProjectsChangedListener* l) {
+                has_colors ? l->on_geometry_and_colors_imported() : l->on_geometry_only_imported();
             });
         }
         invoke_listeners<IProjectsChangedListener>(
@@ -1929,6 +1912,8 @@ void ProjectInteractor::load_volumes_to_selected_object(
             );
             return FileOpen::FileLoadResult::Failed;
         }
+        // ColorSlicer: extruders for the colors of files written by other applications.
+        ModelColors::assign_part_extruders(*this, data, volume_type);
         const Domain::ElementRefs volumes{
             FileLoadingLogic::add_imported_volumes_to_selected_object(
                 std::move(data),

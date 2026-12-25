@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 /**
@@ -142,8 +143,8 @@ ExtruderPlan plan_extruders(
     const std::vector<Rgba>& file_colors, const std::vector<bool>& used, std::size_t slot_count
 );
 
-/// Colors farther apart than this (CIE76 delta E) are reported as a substitution: the file asks for a
-/// color that is not loaded. Two shades of the same filament color stay well below it.
+/// plan_added_colors(): colors up to this distance (CIE76 delta E) print with the same extruder. Two shades
+/// of the same filament color stay well below it.
 inline constexpr double SUBSTITUTE_DELTA_E = 20.;
 
 /// plan_slots(): a color of the model goes to a loaded filament up to this distance (CIE76 delta E),
@@ -151,27 +152,37 @@ inline constexpr double SUBSTITUTE_DELTA_E = 20.;
 /// while neighbouring colors (orange and red, about 40) do not.
 inline constexpr double MATCH_DELTA_E = 35.;
 
-struct TargetAssignment
+struct AddedColorsPlan
 {
-    /// For every color of the file: index + 1 of the target that prints it (0 when there is no target).
-    std::vector<unsigned> target_of_file_color;
-    /// Used file colors printed with a clearly different target color (see SUBSTITUTE_DELTA_E).
-    std::vector<std::size_t> substituted;
+    /// For every color of the file: the extruder (1-based) that prints it, 0 = none.
+    std::vector<unsigned> extruder_of_file_color;
+    /// Free extruders (0-based) that got a color of the file.
+    std::vector<std::pair<std::size_t, Rgba>> taken;
 };
 
 /**
- * Prints the colors of a file with fixed target colors (e.g. the filaments loaded in the printer),
- * without changing the targets.
+ * ColorSlicer: decides which extruder prints each color of a file added to a project that already
+ * prints with other colors.
  *
- * Distances are measured in CIE Lab. While the used colors are not more than the targets, every used
- * color gets a target of its own and the sum of the distances is the smallest possible (two blues
- * never share an extruder while another blue is free). With more used colors than targets, or for
- * colors the geometry does not use, every color takes its nearest target.
+ * - A color goes to the extruder that prints a similar one (delta E <= SUBSTITUTE_DELTA_E). The colors of
+ *   one file never share an extruder this way: two blues stay apart while there is room.
+ * - Every other color gets a free extruder, in the order of the file.
+ * - Without a free extruder it goes to the nearest color.
  *
- * @param used Which of the colors the geometry uses. Colors past its end count as used.
+ * A color the geometry does not use gets no extruder.
+ *
+ * @param used           Which of the colors the geometry uses. Colors past its end count as used.
+ * @param extruders      Color of every extruder in use, nullopt for the other ones.
+ * @param free_extruders Extruders (0-based) that may get a new color, in the order they are taken.
+ * @param only_similar   A color without a similar one gets no extruder either: its model is printed like
+ *                       one without colors. For a file with one color, CAD tools always write one.
  */
-TargetAssignment assign_to_targets(
-    const std::vector<Rgba>& file_colors, const std::vector<bool>& used, const std::vector<Rgba>& targets
+AddedColorsPlan plan_added_colors(
+    const std::vector<Rgba>& file_colors,
+    const std::vector<bool>& used,
+    const std::vector<std::optional<Rgba>>& extruders,
+    const std::vector<std::size_t>& free_extruders,
+    bool only_similar = false
 );
 
 struct SlotPlan

@@ -1437,6 +1437,24 @@ void PopNotificationCenter::on_geometry_only_imported()
     );
 }
 
+void PopNotificationCenter::on_geometry_and_colors_imported()
+{
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::GeometryOnlyImport,
+            PopNotificationLevel::Regular,
+            10s,
+            PopNotificationLayoutHeaderText{
+                // TRN ColorSlicer notification header: what was taken from a 3MF added to a project.
+                _u8L("Imported geometry and colors only."),
+                // TRN Notification body: settings of a 3MF added to a project were not applied.
+                _u8L("3MF settings ignored to preserve your project.")
+            }
+        },
+        never_equal_matcher
+    );
+}
+
 void PopNotificationCenter::on_archive_files_skipped(std::size_t count)
 {
     upsert_notification(

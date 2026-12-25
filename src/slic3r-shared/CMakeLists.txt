@@ -1854,6 +1854,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/VolumeReloadLogicTests.cpp
             test/Slic3r/Biz/FileLoadingLogicTests.cpp
             test/Slic3r/Biz/FitToBedTests.cpp
+            test/Slic3r/Biz/ModelColorsTests.cpp
 
             test/Slic3r/Biz/Utils/PathComponentTests.cpp
             test/Slic3r/Biz/Utils/LocalPathTests.cpp

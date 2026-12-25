@@ -910,14 +910,6 @@ private:
         const std::optional<boost::filesystem::path>& project_file_path = std::nullopt
     );
 
-    /** The part of load_models_to_project() that adds the files to the selected project. */
-    std::string import_models_into_selected_project(
-        std::vector<boost::filesystem::path> paths,
-        const FileLoadingLogic::ImportOptions& import_options,
-        std::function<void(FileOpen::FileLoadResult, const Domain::ElementRefs&)> on_done,
-        IMessageDialogProvider* dialog_provider
-    );
-
     /**
      * Config container of the bed; when the bed is not in the selected project (it was just replaced),
      * the first bed of the selected project is selected and bed is updated to it.

@@ -836,31 +836,21 @@ TEST_CASE("remap_model_extruders applies the mapping to extruders and painting a
     CHECK(is_painted_with(volume, 2));
     CHECK_FALSE(is_painted_with(volume, 1));
 
-    // Both colors to extruder 3.
-    FileLoadingLogic::remap_model_extruders(loaded.model, {3, 3});
-    CHECK(volume_extruder(volume) == 3);
-    CHECK(is_painted_with(volume, 3));
-    CHECK_FALSE(is_painted_with(volume, 2));
+    SECTION("Both colors to extruder 3: it needs no painting")
+    {
+        FileLoadingLogic::remap_model_extruders(loaded.model, {3, 3});
+        CHECK(volume_extruder(volume) == 3);
+        CHECK_FALSE(volume.is_mm_painted());
+    }
+
+    SECTION("Without extruders")
+    {
+        FileLoadingLogic::remap_model_extruders(loaded.model, {0, 0});
+        CHECK_FALSE(volume.volume_settings.overrides.get("extruder").has_value());
+        CHECK_FALSE(volume.is_mm_painted());
+    }
 }
 
-TEST_CASE("map_colors_to_extruders picks the nearest extruder color", "[3mf][colors]")
-{
-    const std::vector<Rgba> file{{250, 0, 0, 255}, {0, 0, 250, 255}, {250, 250, 0, 255}};
-
-    // extruder 2 has no color and must never be chosen
-    const std::vector<unsigned> mapping =
-        FileLoadingLogic::map_colors_to_extruders(file, {"#0000FF", "", "#FF0000"}, 3);
-    CHECK(mapping == std::vector<unsigned>{3, 1, 3});
-
-    // extruders past the slot count are ignored
-    CHECK(FileLoadingLogic::map_colors_to_extruders(file, {"#0000FF", "#FF0000", "#FFFF00"}, 2)
-          == std::vector<unsigned>{2, 1, 2});
-
-    // no usable target color: keep order, clamp to the number of slots
-    CHECK(FileLoadingLogic::map_colors_to_extruders(file, {}, 2) == std::vector<unsigned>{1, 2, 2});
-}
-
-// PD-31239: The local SVG path stored in a project must not be read from disk without user action.
 TEST_CASE("3MF store does not read the local path of an embossed SVG", "[3mf]")
 {
     const fs::path temp_dir = fs::temp_directory_path() / fs::unique_path("slic3r-3mf-test-%%%%-%%%%");

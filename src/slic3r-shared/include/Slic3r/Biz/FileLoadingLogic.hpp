@@ -78,8 +78,10 @@ struct ImportedFileData
     bool geometry_only_3mf        = false;
     bool is_converted_from_inches = false;
     bool is_converted_from_meters = false;
-    // Colors of a 3MF written by another application, see Loaded3MF::file_colors.
+    // Colors of a 3MF written by another application, see Loaded3MF::file_colors. The extruders and the
+    // painting of the model refer to them until ModelColors::assign_extruders().
     std::vector<Format::ColorImport::Rgba> file_colors;
+    std::vector<bool> file_colors_used; // see Loaded3MF::file_colors_used
     // Colors of an OBJ (vertex colors / materials). Turned into a painted model once the mesh is processed.
     std::optional<Format::ObjColors::Coloring> obj_coloring;
 };
@@ -96,11 +98,6 @@ struct ImportToSceneResult {
 
 struct ImportOptions {
     bool temporary_sources = false; ///< Imported objects keep no source path, reload from disk is disabled.
-    /// "#RRGGBB" colors of the extruders of the project the files are added to.
-    /// Colors of a 3MF or OBJ written by another application are mapped to the nearest of them.
-    std::vector<std::string> extruder_colors;
-    /// Material slots of the printer: the most extruders the colors may be mapped to.
-    std::size_t slot_count = 1;
     /// The answer to the question whether a model that seems to be in meters or in inches
     /// is recalculated to millimeters. Without a value the dialog provider is asked.
     std::optional<bool> convert_units;
@@ -171,30 +168,17 @@ ImportToSceneResult add_imported_files_to_scene(
 std::optional<Domain::ImportedColors> peek_obj_colors(const boost::filesystem::path& file_path);
 
 /**
- * Replaces the extruder / painting state s of every volume of the model with extruder_of_state[s - 1].
- * States past the end of extruder_of_state are left alone. All changes happen at once,
- * so the mapping may swap extruders.
+ * Replaces the extruder / painting state s of every volume of the model with extruder_of_state[s - 1],
+ * 0 leaves the volume and the painting without an extruder. States past the end of extruder_of_state are
+ * left alone. All changes happen at once, so the mapping may swap extruders. Painting that ends with the
+ * extruder of its volume is removed, it is not needed.
  */
+void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state);
+
 /// ColorSlicer: remap_model_extruders() for some objects only.
 void remap_objects_extruders(
     const std::vector<Domain::ModelObject*>& objects,
     const std::vector<unsigned>& extruder_of_state
-);
-
-void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state);
-
-/**
- * Maps colors of a file onto the extruders of an existing project with
- * Format::ColorImport::assign_to_targets(): every color gets an extruder (1-based) of its own while
- * there are enough, otherwise the one with the nearest color. Extruders without a color are never chosen.
- * Without any usable target color the colors keep their order and are clamped to slot_count.
- *
- * @param target_hex_colors extruder_colour of the project, item i is the extruder i + 1.
- */
-std::vector<unsigned> map_colors_to_extruders(
-    const std::vector<Format::ColorImport::Rgba>& file_colors,
-    const std::vector<std::string>& target_hex_colors,
-    std::size_t slot_count
 );
 
 /**

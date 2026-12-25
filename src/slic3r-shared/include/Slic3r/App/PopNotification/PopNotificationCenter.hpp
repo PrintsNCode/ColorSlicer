@@ -85,6 +85,7 @@ public:
     void on_project_will_be_removed(Domain::SelectionId project_id) override;
     void on_file_load_started() override;
     void on_geometry_only_imported() override;
+    void on_geometry_and_colors_imported() override;
 
     void on_selected_project_changed(size_t index) override;
 

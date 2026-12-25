@@ -705,6 +705,18 @@ void FileOpeningInteractor::import_models(
     if (to_new_project && !m_project_interactor.selected_project_is_empty()) {
         m_project_interactor.new_project();
     }
+    // ColorSlicer: a single 3MF added to an empty project ("Add", "Import geometry") is opened as a
+    // project: it brings its colors and print settings and, written by another application, starts on
+    // the printer with the most extruders. Files of an archive are removed right after this call.
+    if (!temporary_files
+        && files.size() == 1
+        && FileLoadingLogic::is_project_file(files.front().string())
+        && m_project_interactor.selected_project_is_empty())
+    {
+        m_project_interactor
+            .load_project(files.front(), EmptyProjectAction::Replace, false, std::move(on_done));
+        return;
+    }
     m_project_interactor.load_models_to_project(std::move(files), temporary_files, std::move(on_done));
 }
 

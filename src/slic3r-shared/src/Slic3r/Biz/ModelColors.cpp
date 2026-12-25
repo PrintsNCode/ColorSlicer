@@ -2,8 +2,12 @@
 
 #include "Slic3r/Biz/Algorithms/VirtualExtruder.hpp"
 #include "Slic3r/Biz/ExtruderInteractor.hpp"
+#include "Slic3r/Biz/FileLoadingLogic.hpp"
+#include "Slic3r/Biz/Format/3mf/ColorImport.hpp"
+#include "Slic3r/Biz/IUndoProvider.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
+#include "Slic3r/Biz/ProjectSettingsInteractor.hpp"
 #include "Slic3r/Domain/ConfigContainer.hpp"
 #include "Slic3r/Domain/Model.hpp"
 #include "Slic3r/Domain/ModelInstance.hpp"
@@ -23,6 +27,7 @@
 
 namespace Slic3r::Biz::ModelColors {
 
+namespace CI = Format::ColorImport;
 using Domain::ConfigBox;
 using Domain::ConfigContainer;
 using Domain::ConfigItem;
@@ -174,6 +179,115 @@ std::optional<unsigned int> default_extruder(const ConfigContainer& config_conta
     return is_single && extruder > 0 ?
         std::optional{static_cast<unsigned int>(extruder)} :
         std::nullopt;
+}
+
+void drop_colors(FileLoadingLogic::ImportedFileData& file)
+{
+    if (file.model.has_value()) {
+        FileLoadingLogic::
+            remap_model_extruders(*file.model, std::vector<unsigned>(file.file_colors.size(), 0));
+    }
+}
+
+/// @return True when some color got an extruder.
+bool assign(
+    ProjectInteractor& project_interactor,
+    const std::vector<FileLoadingLogic::ImportedFileData*>& files
+)
+{
+    const SelectionId project_id            = project_interactor.selected_project_id();
+    const SelectionId config_container_id   = project_interactor.selected_config_container_id();
+    const ConfigContainer& config_container = project_interactor.selected_config_container();
+    const size_t slot_count                 = extruder_count(config_container);
+    if (slot_count == 0) {
+        std::ranges::for_each(files, [](auto* file) { drop_colors(*file); });
+        return false;
+    }
+    const Preset::PresetInteractor& presets      = project_interactor.preset_interactor();
+    const Domain::Preset::SelectedPreset& preset = config_container.selected_preset();
+    std::vector<std::string> colors =
+        config_container.project_settings()
+            .items.opt("extruder_colour")
+            .get<std::vector<std::string>>();
+    colors.resize(slot_count);
+
+    std::vector<bool> enabled(slot_count);
+    for (size_t slot = 0; slot < slot_count; ++slot) {
+        enabled[slot] = preset.is_extruder_enabled(slot);
+    }
+    // The colors of the extruders in use stay. An empty project gets the ones of the files, as when a
+    // file is opened, the extruders which are on go first.
+    const bool is_empty = project_interactor.selected_project().model().objects.empty();
+    const std::vector<bool> printing =
+        printing_extruders(project_interactor.selected_project(), config_container);
+    const std::vector<bool> available =
+        combine_extruders(presets, {enabled, printing, std::vector<bool>(slot_count, true)});
+    std::vector<std::optional<CI::Rgba>> used(slot_count);
+    std::vector<size_t> free_slots;
+    for (size_t slot = 0; slot < slot_count; ++slot) {
+        if (printing[slot] || (enabled[slot] && !is_empty)) {
+            used[slot] = CI::parse_color(colors[slot]).value_or(CI::Rgba{});
+        } else if (available[slot]) {
+            free_slots.push_back(slot);
+        }
+    }
+    std::ranges::stable_partition(free_slots, [&enabled](size_t slot) { return enabled[slot]; });
+
+    // CAD tools write a color into every file: a single one says nothing the extruder of the model doesn't.
+    std::set<std::string> file_colors;
+    for (const FileLoadingLogic::ImportedFileData* file : files) {
+        for (const CI::Rgba& color : file->file_colors) {
+            file_colors.insert(CI::to_hex(color));
+        }
+    }
+    const bool only_similar = file_colors.size() == 1;
+
+    ExtruderIds needed;
+    bool has_colors     = false;
+    bool has_new_colors = false;
+    for (FileLoadingLogic::ImportedFileData* file : files) {
+        if (!file->model.has_value()) {
+            continue;
+        }
+        if (!file->file_colors.empty()) {
+            const CI::AddedColorsPlan plan = CI::plan_added_colors(
+                file->file_colors,
+                file->file_colors_used,
+                used,
+                free_slots,
+                only_similar
+            );
+            FileLoadingLogic::remap_model_extruders(*file->model, plan.extruder_of_file_color);
+            has_colors = has_colors
+                || std::ranges::
+                    any_of(plan.extruder_of_file_color, [](unsigned e) { return e > 0; });
+            for (const auto& [slot, color] : plan.taken) {
+                used[slot]   = color;
+                colors[slot] = CI::to_hex(color);
+                std::erase(free_slots, slot);
+                has_new_colors = true;
+                SPDLOG_INFO(
+                    "{}: extruder {} gets the color {}",
+                    file->file_name,
+                    slot + 1,
+                    colors[slot]
+                );
+            }
+        }
+        for (const ModelObject* object : file->model->objects) {
+            add_extruders(*object, needed);
+        }
+    }
+
+    if (has_new_colors) {
+        project_interactor.undo_provider().before_colors_change();
+    }
+    enable_extruders(project_interactor, {enabled, to_flags(needed, config_container)});
+    if (has_new_colors) {
+        project_interactor.project_settings_interactor()
+            .set_colors_from_connect(project_id, config_container_id, colors);
+    }
+    return has_colors;
 }
 
 } // namespace
@@ -366,6 +480,41 @@ std::vector<bool> enable_extruders(
         );
     }
     return enabled;
+}
+
+bool assign_extruders(
+    ProjectInteractor& project_interactor,
+    std::vector<FileLoadingLogic::ImportedFileData>& files
+)
+{
+    std::vector<FileLoadingLogic::ImportedFileData*> objects;
+    for (FileLoadingLogic::ImportedFileData& file : files) {
+        objects.push_back(&file);
+    }
+    return assign(project_interactor, objects);
+}
+
+void assign_part_extruders(
+    ProjectInteractor& project_interactor,
+    std::vector<FileLoadingLogic::ImportedFileData>& files,
+    Domain::ModelVolumeType type
+)
+{
+    std::vector<FileLoadingLogic::ImportedFileData*> parts;
+    for (FileLoadingLogic::ImportedFileData& file : files) {
+        const bool has_one_volume = file.model.has_value()
+            && file.model->objects.size() == 1
+            && file.model->objects.front()->volumes.size() == 1;
+        if (!has_one_volume) {
+            continue;
+        }
+        if (type == Domain::ModelVolumeType::MODEL_PART) {
+            parts.push_back(&file);
+        } else {
+            drop_colors(file);
+        }
+    }
+    assign(project_interactor, parts);
 }
 
 } // namespace Slic3r::Biz::ModelColors

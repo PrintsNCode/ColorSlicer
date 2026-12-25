@@ -195,9 +195,12 @@ TEST_CASE_METHOD(FileOpeningInteractorFixture, "FileOpeningInteractor new_projec
 TEST_CASE_METHOD(FileOpeningInteractorFixture, "FileOpeningInteractor imports models", "[FileOpen][FileOpeningInteractor]")
 {
     SECTION("3mf as geometry") {
+        // ColorSlicer opens it as a project when the selected one is empty.
+        opener().open({stl_file("part.stl")});
+        REQUIRE(wait_until([&] { return selected_objects().size() == 1; }));
         const fs::path file = project_file("project.3mf");
         opener().open({file}, {.as_geometry = true});
-        REQUIRE(wait_until([&] { return !selected_objects().empty(); }));
+        REQUIRE(wait_until([&] { return selected_objects().size() == 2; }));
         CHECK(workbench.projects().size() == 1);
         CHECK(selected_project().loaded_file_path().empty());
         CHECK_FALSE(selected_objects().empty());
@@ -230,6 +233,15 @@ TEST_CASE_METHOD(FileOpeningInteractorFixture, "FileOpeningInteractor imports mo
             return object_count(loading_project_id) == 1 && selected_objects().size() == 1;
         }));
     }
+}
+
+TEST_CASE_METHOD(FileOpeningInteractorFixture, "ColorSlicer: a single 3mf added to an empty project is opened as a project", "[FileOpen][FileOpeningInteractor][ColorSlicer]")
+{
+    const fs::path file = project_file("project.3mf");
+    opener().open({file}, {.as_geometry = true});
+    REQUIRE(wait_until([&] { return !selected_objects().empty(); }));
+    CHECK(workbench.projects().size() == 1);
+    CHECK(selected_project().loaded_file_path() == file);
 }
 
 TEST_CASE_METHOD(FileOpeningInteractorFixture, "FileOpeningInteractor new_project keeps a project which models are read into", "[FileOpen][FileOpeningInteractor]")

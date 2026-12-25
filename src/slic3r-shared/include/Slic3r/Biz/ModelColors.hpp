@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Slic3r/Biz/ExtruderUsage.hpp"
+#include "Slic3r/Domain/ModelVolume.hpp"
 #include "Slic3r/Domain/SelectionId.hpp"
 
 #include <initializer_list>
@@ -17,13 +18,17 @@ class ExtruderInteractor;
 class ProjectInteractor;
 } // namespace Slic3r::Biz
 
+namespace Slic3r::Biz::FileLoadingLogic {
+struct ImportedFileData;
+} // namespace Slic3r::Biz::FileLoadingLogic
+
 namespace Slic3r::Biz::Preset {
 class PresetInteractor;
 } // namespace Slic3r::Biz::Preset
 
 /**
- * ColorSlicer: which extruders of a printer group print the model, and how to move the model to other
- * ones.
+ * ColorSlicer: which extruders of a printer group print the model, how to move the model to other
+ * ones, and extruders for the colors of the files added to it.
  */
 namespace Slic3r::Biz::ModelColors {
 
@@ -89,6 +94,32 @@ std::vector<bool> most_combined_extruders(
 std::vector<bool> enable_extruders(
     ProjectInteractor& project_interactor,
     std::initializer_list<std::vector<bool>> lists
+);
+
+/**
+ * @brief Gives extruders of the selected printer group to the colors of the files that are going to be
+ * added to it as objects, and enables them, see Format::ColorImport::plan_added_colors().
+ *
+ * The extruders in use keep their colors, the ones of an empty project get the colors of the files.
+ * Undoing the step the files are added with brings the old colors back.
+ *
+ * @return True when some color got an extruder.
+ */
+bool assign_extruders(
+    ProjectInteractor& project_interactor,
+    std::vector<FileLoadingLogic::ImportedFileData>& files
+);
+
+/**
+ * @brief The same for files that are going to be added to an object as volumes of @p type.
+ *
+ * Only a file with one volume added as a part has colors: several volumes are merged into one, and the
+ * other types of volumes are not printed.
+ */
+void assign_part_extruders(
+    ProjectInteractor& project_interactor,
+    std::vector<FileLoadingLogic::ImportedFileData>& files,
+    Domain::ModelVolumeType type
 );
 
 } // namespace Slic3r::Biz::ModelColors

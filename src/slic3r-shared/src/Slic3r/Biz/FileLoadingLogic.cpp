@@ -851,6 +851,7 @@ static tl::expected<ImportedFileData, FileLoadError> read_data_from_file(
             ret.model             = loaded_3mf.model;
             ret.geometry_only_3mf = true;
             ret.file_colors       = std::move(loaded_3mf.file_colors);
+            ret.file_colors_used  = std::move(loaded_3mf.file_colors_used);
             return ret;
         } catch (const Loaded3MFException& e) {
             return tl::make_unexpected(FileLoadError::error(
@@ -1357,28 +1358,44 @@ void remap_objects_extruders(
 {
     using Domain::TriangleSelector::TriangleStateType;
 
-    std::map<TriangleStateType, TriangleStateType> state_remap;
-    for (size_t i = 0; i < extruder_of_state.size(); ++i) {
-        const size_t from = i + 1;
-        const size_t to   = extruder_of_state[i];
-        if (from != to && from < Domain::TriangleSelector::TRIANGLE_STATE_TYPE_COUNT
-            && to < Domain::TriangleSelector::TRIANGLE_STATE_TYPE_COUNT)
-            state_remap.emplace(static_cast<TriangleStateType>(from), static_cast<TriangleStateType>(to));
-    }
-
     for (ModelObject* object : objects) {
         if (object == nullptr)
             continue;
         for (ModelVolume* volume : object->volumes) {
-            if (const std::optional<ConfigItem> extruder = volume->volume_settings.overrides.get("extruder");
-                extruder.has_value() && extruder->get<int>() >= 1
-                && static_cast<size_t>(extruder->get<int>()) <= extruder_of_state.size())
-                volume->volume_settings.overrides.set(
-                    "extruder",
-                    static_cast<int>(extruder_of_state[static_cast<size_t>(extruder->get<int>()) - 1])
-                );
+            const std::optional<ConfigItem> item =
+                volume->volume_settings.overrides.get("extruder");
+            size_t volume_extruder = item.has_value() && item->get<int>() > 0 ?
+                static_cast<size_t>(item->get<int>()) :
+                0;
+            if (volume_extruder >= 1 && volume_extruder <= extruder_of_state.size()) {
+                volume_extruder = extruder_of_state[volume_extruder - 1];
+                if (volume_extruder == 0)
+                    volume->volume_settings.overrides.disable("extruder");
+                else
+                    volume->volume_settings.overrides
+                        .set("extruder", static_cast<int>(volume_extruder));
+            }
 
-            if (state_remap.empty() || !volume->is_mm_painted())
+            if (!volume->is_mm_painted())
+                continue;
+
+            // Only the states of the volume: a large painting that does not change is not rebuilt.
+            const std::vector<bool>& used_states =
+                volume->mm_segmentation_facets.get_data().used_states;
+            std::map<TriangleStateType, TriangleStateType> state_remap;
+            for (size_t i = 0; i < extruder_of_state.size() && i + 1 < used_states.size(); ++i) {
+                const size_t from = i + 1;
+                const size_t to =
+                    extruder_of_state[i] == volume_extruder ? 0 : extruder_of_state[i];
+                if (from != to
+                    && used_states[from]
+                    && to < Domain::TriangleSelector::TRIANGLE_STATE_TYPE_COUNT)
+                    state_remap.emplace(
+                        static_cast<TriangleStateType>(from),
+                        static_cast<TriangleStateType>(to)
+                    );
+            }
+            if (state_remap.empty())
                 continue;
 
             Biz::Algorithms::TriangleSelector selector(volume->mesh());
@@ -1392,33 +1409,6 @@ void remap_objects_extruders(
 void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state)
 {
     remap_objects_extruders(model.objects, extruder_of_state);
-}
-
-std::vector<unsigned> map_colors_to_extruders(
-    const std::vector<Format::ColorImport::Rgba>& file_colors,
-    const std::vector<std::string>& target_hex_colors,
-    const std::size_t slot_count
-)
-{
-    std::vector<Format::ColorImport::Rgba> targets;
-    std::vector<unsigned> extruder_of_target;
-    for (size_t i = 0; i < target_hex_colors.size() && i < slot_count; ++i)
-        if (const auto color = Format::ColorImport::parse_color(target_hex_colors[i])) {
-            targets.push_back(*color);
-            extruder_of_target.push_back(static_cast<unsigned>(i + 1));
-        }
-
-    std::vector<unsigned> result(file_colors.size(), 1);
-    if (targets.empty()) {
-        for (size_t i = 0; i < file_colors.size(); ++i)
-            result[i] = static_cast<unsigned>(std::min<size_t>(i + 1, std::max<size_t>(slot_count, 1)));
-        return result;
-    }
-    const Format::ColorImport::TargetAssignment assignment =
-        Format::ColorImport::assign_to_targets(file_colors, {}, targets);
-    for (size_t i = 0; i < file_colors.size(); ++i)
-        result[i] = extruder_of_target[assignment.target_of_file_color[i] - 1];
-    return result;
 }
 
 void apply_imported_colors(Domain::Project& project, Domain::ConfigContainer& config_container)
@@ -1861,15 +1851,6 @@ ImportToSceneResult add_imported_files_to_scene(
             );
         } else if (file_data.model) {
             Domain::Model& model = file_data.model.value();
-            if (!file_data.file_colors.empty())
-                remap_model_extruders(
-                    model,
-                    map_colors_to_extruders(
-                        file_data.file_colors,
-                        options.extruder_colors,
-                        std::max<std::size_t>(options.slot_count, 1)
-                    )
-                );
             if (model.objects.size() == 1 && model.objects.front()->instances.empty()) {
                 Domain::ModelObject* multi_part_object = model.objects.front();
                 // add a default instance and center object around origin
@@ -1972,6 +1953,11 @@ read_model_from_file(const std::string& input_file, IMessageDialogProvider* dial
     Domain::Model model;
     if (processed_file.value().model.has_value()) {
         model = std::move(processed_file.value().model.value());
+        // ColorSlicer: the colors of the file are no extruders of a printer, it is printed without them.
+        remap_model_extruders(
+            model,
+            std::vector<unsigned>(processed_file.value().file_colors.size(), 0)
+        );
         model.add_default_instances();
     } else if (processed_file.value().mesh.has_value()) {
         ModelObject* new_object = model.add_object();
