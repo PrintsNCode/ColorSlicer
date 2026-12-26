@@ -178,6 +178,8 @@ When you sync:
   extruder that will print it (swatch, name, *loaded* or *empty*). Colors without a matching filament are marked
   in orange and start on the closest loaded one. Pick another extruder in any row; an empty extruder takes that
   color and you are told to load it. Cancel leaves everything as it was.
+- **Filament presets follow the printer too.** Every head with a filament gets the preset of its type (Prusament,
+  otherwise Generic). The filament settings a 3MF came with stay in the **From 3MF** filter of the filament profiles.
 - **Extruders follow the printer.** Extruders with a filament are switched on and empty ones nothing prints with
   are switched off, also with an empty project. PrusaSlicer has no print profile for very different nozzles at once
   (0.4 and 0.8): colors are proposed only for the heads that can print together, the other ones stay off.
@@ -214,6 +216,9 @@ Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor:
   touches it.
 - Filament profiles: **Mine** filter (your saved filament presets), trash button on them, and **Apply to all PLA**
   (or the type of the selected filament) to put it on every extruder with the same filament type.
+- **From 3MF** filter, only for a file with its own filament settings. The presets of a project, shown as
+  "(From 3mf)", are listed next to the installed ones; in PrusaSlicer 3.0.0-beta1 nothing else can be selected below
+  them (`Biz/Preset/KeptPresets`).
 - Complete Spanish translation (`resources/localization/es`).
 
 ## New version notice

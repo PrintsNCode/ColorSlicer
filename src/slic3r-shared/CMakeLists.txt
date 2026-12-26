@@ -830,6 +830,7 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Preset/PresetInteractor.cpp
         include/Slic3r/Biz/Preset/PresetInteractor.hpp
         include/Slic3r/Biz/Preset/PresetInteractorProjectContext.hpp
+        src/Slic3r/Biz/Preset/KeptPresets.cpp
         src/Slic3r/Biz/Preset/PresetInteractorProjectContext.cpp
         include/Slic3r/Biz/Preset/PresetInteractorConfigContainerContext.hpp
         src/Slic3r/Biz/Preset/PresetInteractorConfigContainerContext.cpp
@@ -1831,6 +1832,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/Preset/ConnectJsonTestUtils.hpp
             test/Slic3r/Biz/Preset/HwBundleEvaluatorTests.cpp
             test/Slic3r/Biz/Preset/ProjectPresetViewTests.cpp
+            test/Slic3r/Biz/Preset/KeptPresetsTests.cpp
             test/Slic3r/Biz/Preset/PresetInteractorTests.cpp
             test/Slic3r/Biz/Preset/ProjectInteractorFixtures.hpp
             test/Slic3r/Biz/Preset/PresetNameValidatorTests.cpp

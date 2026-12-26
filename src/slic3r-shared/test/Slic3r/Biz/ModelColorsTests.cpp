@@ -1328,3 +1328,75 @@ TEST_CASE_METHOD(
         project_interactor.set_dialog_provider(nullptr);
     }
 }
+
+TEST_CASE_METHOD(
+    ColorSyncFixture,
+    "ColorSlicer: a sync puts the filaments of the printer instead of the ones of the file",
+    "[ModelColors][color_sync][ColorSlicer]"
+)
+{
+    select_printer({0.4, 0.4, 0.4}, {"#0000F0", "", "#F00000"});
+    // A file made with other settings for this printer.
+    Biz::Preset::PresetInteractor& presets = project_interactor.preset_interactor();
+    presets.set_preset_value(
+        Domain::FDMConfigLocation::Print,
+        0,
+        "brim_width",
+        [](auto& item) { item.set(3.5); }
+    );
+    for (const int slot : {0, 1, 2}) {
+        presets.set_preset_value(
+            Domain::FDMConfigLocation::Filament,
+            slot,
+            "filament_density",
+            [](auto& item) { item.set(1.99); }
+        );
+    }
+    REQUIRE(
+        project_interactor.new_project_with_preset(preset().metadata(), preset().config()).has_value()
+    );
+    project_interactor.connect_message_handler().handle_select_printer_message(
+        nlohmann::json{{"uuid", UUID}}.dump()
+    );
+    REQUIRE(
+        Tests::dispatch_until(
+            main_thread_dispatcher,
+            [this] { return printers().selected_uuid() == UUID; }
+        )
+    );
+    set_colors({"#FF0000", "#0000FF", "#00FF00"});
+    add_cube(1);
+    const auto origin = [this](size_t slot) { return preset().materials.at(slot).origin; };
+    const auto density = [this](size_t slot)
+    { return preset().materials.at(slot).config_box().items.opt("filament_density").get<double>(); };
+    using Domain::Preset::PresetOrigin;
+    // Picking the printer chose its filaments already, so the ones of the file are chosen again.
+    const std::string file_material = preset().materials.at(1).id;
+    presets.select_material_preset(0, file_material, true);
+    presets.select_material_preset(2, file_material, true);
+    REQUIRE(origin(0) == PresetOrigin::Runtime);
+    REQUIRE(preset().print.origin == PresetOrigin::Runtime);
+
+    PickedExtruders dialogs;
+    project_interactor.set_dialog_provider(&dialogs);
+    dialogs.extruders = std::nullopt;
+    CHECK_FALSE(printers().sync_colors_with_printer());
+    REQUIRE(dialogs.rows.size() == 1);
+    // Cancelled: nothing changes.
+    CHECK(origin(0) == PresetOrigin::Runtime);
+    CHECK(origin(2) == PresetOrigin::Runtime);
+
+    dialogs.extruders = std::vector<int>{2};
+    REQUIRE(printers().sync_colors_with_printer());
+    project_interactor.set_dialog_provider(nullptr);
+
+    CHECK(origin(0) == PresetOrigin::System);
+    CHECK(origin(1) == PresetOrigin::Runtime); // no filament in it
+    CHECK(origin(2) == PresetOrigin::System);
+    CHECK(density(0) != 1.99);
+    CHECK(colors() == Strings{"#0000F0", "#0000FF", "#F00000"});
+    // The print settings are the ones of the file, and its filament can be selected again.
+    CHECK(preset().print.origin == PresetOrigin::Runtime);
+    presets.select_material_preset(2, file_material, true);
+    CHECK(density(2) == 1.99);
+}

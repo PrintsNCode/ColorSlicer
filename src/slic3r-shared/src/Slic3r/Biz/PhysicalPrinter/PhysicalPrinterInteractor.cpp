@@ -403,6 +403,7 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
     log_connect_tools(*printer);
 
     const std::vector<std::string> loaded = connect_material_colors(*printer);
+    const Preset::PreferredMaterialTypes loaded_types = connect_material_types(*printer);
     const size_t reported = static_cast<size_t>(
         std::ranges::count_if(loaded, [](const std::string& c) { return !c.empty(); })
     );
@@ -416,10 +417,6 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
 
     const Domain::SelectionId project_id   = m_current_project_id;
     const Domain::SelectionId container_id = m_current_container_id;
-
-    // Every head with a filament gets the material preset of its type, also the heads the model
-    // does not use (picking the printer does it only when the printer was not selected yet).
-    m_preset_interactor.select_materials_by_type(connect_material_types(*printer));
 
     // Heads whose nozzles can not print together (0.4 and 0.8) are never enabled at once: only the
     // most that can are proposed, the user may still pick another one.
@@ -555,6 +552,10 @@ bool PhysicalPrinterInteractor::sync_colors_with_printer()
         }
         SPDLOG_INFO("Connect color sync: model colors {}", log);
     }
+
+    // Every head with a filament gets the material preset of its type, also the heads the model
+    // does not use (picking the printer does it only when the printer was not selected yet).
+    m_preset_interactor.select_materials_by_type(loaded_types);
 
     // Ctrl+Z brings back these colors, the painting and the enabled extruders.
     m_project_interactor.undo_provider().before_colors_change();

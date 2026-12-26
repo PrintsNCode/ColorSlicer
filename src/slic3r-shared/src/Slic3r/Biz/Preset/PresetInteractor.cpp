@@ -15,6 +15,7 @@
 #include "Slic3r/Biz/Preset/IPresetChangedListener.hpp"
 #include "Slic3r/Biz/Preset/IMatDbLinkChecker.hpp"
 #include "Slic3r/Biz/Preset/IPrinterChangeAdapter.hpp"
+#include "Slic3r/Biz/Preset/KeptPresets.hpp"
 #include "Slic3r/Biz/Preset/ProjectPresetView.hpp"
 #include "Slic3r/Biz/Preset/PresetCollectionEvaluator.hpp"
 
@@ -279,6 +280,7 @@ void PresetInteractor::update_vendor_presets(std::mutex& mut, Domain::Preset::Bu
         erase_non_runtime(rtp.print | std::views::values);
         erase_non_runtime(rtp.tool_print | std::views::values | std::views::join);
         erase_non_runtime(rtp.material | std::views::values | std::views::join);
+        rtp.closest_print.clear();
     }
 
     tbb::parallel_for(tbb::blocked_range<size_t>(0, project_id_and_hw_config_id_pairs.size()), [&](const tbb::blocked_range<size_t>& range)
@@ -295,12 +297,24 @@ void PresetInteractor::update_vendor_presets(std::mutex& mut, Domain::Preset::Bu
                 {
                     std::lock_guard<std::mutex> guard(mut);
                     append_evaluated_presets_to_runtime(ctx.runtime_presets, hw_config, epps);
+                    KeptPresets::complete(ctx.runtime_presets, hw_config, epps);
                 }
             } catch (const std::exception& e) {
                 SPDLOG_ERROR("{}", e.what());
             }
         }
     });
+
+    // The projects may keep presets of the hw configs of the bundle too.
+    for (auto& ctx : m_project_contexts | std::views::values) {
+        for (const auto& [hw_id, evaluated] : preset_bundle.evaluated_presets) {
+            if (const auto it = preset_bundle.printer_configs.find(hw_id);
+                it != preset_bundle.printer_configs.end())
+            {
+                KeptPresets::complete(ctx.runtime_presets, it->second, evaluated);
+            }
+        }
+    }
 
     SPDLOG_TRACE("Update vendor {} presets took {} secs", vendor_id, sw);
 
@@ -2134,6 +2148,7 @@ bool PresetInteractor::update_changed_printer_configs_internal(
             } else {
                 *vb_config = hw_config;
             }
+            refresh_kept_presets(hw_config);
         }
     }
 
@@ -2225,6 +2240,8 @@ bool PresetInteractor::update_changed_selected_preset_hw_config(Domain::Preset::
     auto& evaluated_printer_presets = preset_bundle.evaluated_presets[hw_config.id];
     ASSERT(epps.size() > 0);
     evaluated_printer_presets = epps;
+    refresh_kept_presets(hw_config);
+    carry_over_kept_presets(hw_config);
 
     fill_printer_configs(false, bag);
     fill_printer_presets(false, bag);
@@ -2832,7 +2849,7 @@ std::optional<size_t> set_items(
 /**
  * @brief Returns id of the material preset of @p type from @p view: the Prusament one with
  * the shortest name, otherwise the Generic one with the shortest name, otherwise the first one.
- * Runtime presets are skipped. Empty if there is no preset of @p type.
+ * The presets which came with the project are skipped. Empty if there is no preset of @p type.
  */
 std::string find_material_id_by_type(const MaterialPresetProjectView& view, const std::string& type)
 {
@@ -2842,10 +2859,10 @@ std::string find_material_id_by_type(const MaterialPresetProjectView& view, cons
     const Preset* first     = nullptr;
 
     for (const auto& [preset_ref, is_runtime] : view.items()) {
-        if (is_runtime)
-            continue;
         const Preset& preset = preset_ref.get();
-        const auto it        = preset.config_box().find("filament_type");
+        if (preset.origin == Domain::Preset::PresetOrigin::Runtime)
+            continue;
+        const auto it = preset.config_box().find("filament_type");
         if (!it.item || it.item->template get<std::string>() != type)
             continue;
 
@@ -3523,6 +3540,7 @@ void PresetInteractor::select_printer_config_internal(
 {
     auto& selected_preset = mutable_selected_printer_preset();
     auto [hw_cfg, runtime] = get_printer_config(m_selected_project_id, printer_hw_config_id);
+    carry_over_kept_presets(hw_cfg.get());
     selected_preset.hw_config = hw_cfg.get();
 
     const bool found_and_selected = m_printer_configs.set_selected(
@@ -3541,6 +3559,31 @@ void PresetInteractor::select_printer_config_internal(
         bag,
         material_types
     );
+}
+
+void PresetInteractor::carry_over_kept_presets(const Domain::Preset::HwPrinterConfig& hw_config)
+{
+    const auto& evaluated = evaluated_presets();
+    if (const auto it = evaluated.find(hw_config.id); it != evaluated.end()) {
+        KeptPresets::carry_over(
+            get_or_fail_project_context(m_selected_project_id).runtime_presets,
+            selected_printer_preset().hw_config,
+            hw_config,
+            it->second
+        );
+    }
+}
+
+void PresetInteractor::refresh_kept_presets(const Domain::Preset::HwPrinterConfig& hw_config)
+{
+    const auto& evaluated = evaluated_presets();
+    const auto it         = evaluated.find(hw_config.id);
+    if (it == evaluated.end()) {
+        return;
+    }
+    for (auto& project_context : m_project_contexts | std::views::values) {
+        KeptPresets::refresh(project_context.runtime_presets, hw_config, it->second);
+    }
 }
 
 std::string PresetInteractor::printer_preset_id_for_hw_config(const std::string& hw_config_id) const
@@ -5212,7 +5255,6 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
         new_scratch_vendor_bundle_for_config(selected_preset.hw_config, runtime_presets.vendor_bundles);
     }
 
-    bool runtime_presets_evaluation_required = false;
     const auto& preset_bundle = m_workbench.preset_bundle();
 
     // update origin:
@@ -5246,10 +5288,43 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
         runtime_presets.printer_configs.emplace(
             std::pair{selected_preset.hw_config.id, selected_preset.hw_config}
         );
-        runtime_presets_evaluation_required = true;
     }
 
     const auto& config_id = selected_preset.hw_config.id;
+
+    // The evaluated presets of the hw configuration: from the bundle, or evaluated here (once).
+    std::optional<std::vector<Domain::Preset::EvaluatedPrinterPreset>> project_presets;
+    const auto evaluated = [&]() -> const std::vector<Domain::Preset::EvaluatedPrinterPreset>&
+    {
+        if (const auto it = preset_bundle.evaluated_presets.find(config_id);
+            it != preset_bundle.evaluated_presets.end())
+        {
+            return it->second;
+        }
+        if (!project_presets.has_value()) {
+            project_presets.emplace();
+            const auto* vendor_bundle =
+                get_vendor_bundle_unsafe(project_id, selected_preset.hw_config.vendor_id).first;
+            if (vendor_bundle != nullptr && !vendor_bundle->presets.empty()) {
+                PresetEvaluator
+                    preset_evaluator{vendor_bundle->presets, vendor_bundle->vendor_data.info};
+                try {
+                    *project_presets = preset_evaluator.evaluate(selected_preset.hw_config);
+                } catch (const std::exception& e) {
+                    SPDLOG_ERROR("{}", e.what());
+                }
+            }
+        }
+        return *project_presets;
+    };
+    // The presets of the file are compared with the evaluated ones, so these are inserted first.
+    if (same_hw_config == nullptr) {
+        append_evaluated_presets_to_runtime(runtime_presets, selected_preset.hw_config, evaluated());
+    }
+    // A preset of the file which is kept gets the evaluated presets below it too, otherwise there
+    // would be nothing to select but the presets of the file.
+    const auto complete_kept_presets = [&]
+    { KeptPresets::complete(runtime_presets, selected_preset.hw_config, evaluated()); };
 
     // 2. Reconcile PrinterPreset
     // deduplicate existing printer preset (check for config box differences)
@@ -5257,6 +5332,9 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
     const Domain::Preset::EvaluatedPrinterPreset::Preset* ep_printer =
         printer_presets_view
             .find_with_same_values(selected_preset.printer);
+    if (ep_printer == nullptr) {
+        ep_printer = KeptPresets::find_twin(printer_presets_view.items(), selected_preset.printer);
+    }
 
     if (ep_printer != nullptr) {
         selected_preset.printer = *ep_printer;
@@ -5266,15 +5344,17 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
             selected_preset.printer.id = generate_uuid();
         }
         runtime_presets.printer[config_id].push_back(selected_preset.printer);
+        complete_kept_presets();
     }
     const auto& printer_id = selected_preset.printer.id;
 
     // 3. Reconcile PrintPreset
     // deduplicate existing print preset (check for config box differences)
     const auto print_presets_view = get_print_presets_view(project_id, config_id, printer_id);
-    const auto* ep_print = ep_printer == nullptr ?
-        nullptr :
-        print_presets_view.find_with_same_values(selected_preset.print);
+    const auto* ep_print = print_presets_view.find_with_same_values(selected_preset.print);
+    if (ep_print == nullptr) {
+        ep_print = KeptPresets::find_twin(print_presets_view.items(), selected_preset.print);
+    }
     if (ep_print != nullptr) {
         selected_preset.print = *ep_print;
     } else {
@@ -5284,10 +5364,12 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
         }
         const RuntimePresets::HwConfigPrinterKey printer_key{config_id, printer_id};
         runtime_presets.print[printer_key].push_back(selected_preset.print);
+        complete_kept_presets();
     }
     const auto& print_id = selected_preset.print.id;
 
     // 4. Reconcile ToolPrintPreset
+    bool has_new_presets = false;
     const RuntimePresets::HwConfingPrinterPrintKey printer_print_key{
         config_id,
         printer_id,
@@ -5308,9 +5390,12 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
                 print_id,
                 tool_index
             );
-            const auto* ep_tool_print = ep_print == nullptr ?
-                nullptr :
+            const auto* ep_tool_print =
                 tool_print_presets_view.find_with_same_values(selected_tool_print);
+            if (ep_tool_print == nullptr) {
+                ep_tool_print =
+                    KeptPresets::find_twin(tool_print_presets_view.items(), selected_tool_print);
+            }
 
             if (ep_tool_print != nullptr) {
                 selected_tool_print = *ep_tool_print;
@@ -5319,6 +5404,7 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
                 if (tool_print_presets_view.has_conflicting_id(selected_tool_print.id)) {
                     selected_tool_print.id = generate_uuid();
                 }
+                has_new_presets = true;
                 runtime_presets.add_tool_print(
                     printer_print_key,
                     selected_preset.hw_config,
@@ -5329,13 +5415,13 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
         }
     }
 
-    // 5. Reconcile ToolPrintPreset
+    // 5. Reconcile MaterialPreset
     for (size_t n = selected_preset.hw_config.material_slot_count(), slot_index = 0; slot_index < n;
          ++slot_index)
     {
         auto& selected_material = selected_preset.materials.at(slot_index);
 
-        // deduplicate existing tool_print preset (check for config box differences)
+        // deduplicate existing material preset (check for config box differences)
         const auto material_presets_view = get_material_presets_view(
             project_id,
             config_id,
@@ -5343,16 +5429,21 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
             print_id,
             slot_index
         );
-        const auto* ep_material = ep_print == nullptr ?
-            nullptr :
-            material_presets_view.find_with_same_values(selected_material);
+        const auto* ep_material = material_presets_view.find_with_same_values(selected_material);
+        if (ep_material == nullptr) {
+            ep_material = KeptPresets::find_twin(material_presets_view.items(), selected_material);
+        }
         if (ep_material != nullptr) {
             selected_material = *ep_material;
         } else {
             // check for duplicate id, if conflict update to new ID and update selected_preset with that ID
-            if (material_presets_view.has_conflicting_id(selected_material.id)) {
-                selected_material.id = generate_uuid();
-            }
+            selected_material.id = KeptPresets::material_id(
+                runtime_presets,
+                printer_print_key,
+                selected_material,
+                material_presets_view.has_conflicting_id(selected_material.id)
+            );
+            has_new_presets = true;
             runtime_presets.add_material(
                 printer_print_key,
                 selected_preset.hw_config,
@@ -5362,20 +5453,9 @@ tl::expected<void, std::string>  PresetInteractor::load_selected_preset_from_3mf
         }
     }
 
-    // 6. Insert evaluated presets to runtime
-    if (runtime_presets_evaluation_required) {
-        auto [vb_ptr, _] = get_vendor_bundle_unsafe(project_id, selected_preset.hw_config.vendor_id);
-        if (vb_ptr != nullptr && !vb_ptr->presets.empty()) {
-            const auto& vendor_bundle = *vb_ptr;
-            PresetEvaluator preset_evaluator{vendor_bundle.presets, vendor_bundle.vendor_data.info};
-            try {
-                auto epps             = preset_evaluator.evaluate(selected_preset.hw_config);
-                const auto& hw_config = selected_preset.hw_config;
-                append_evaluated_presets_to_runtime(runtime_presets, hw_config, epps);
-            } catch (const std::exception& e) {
-                SPDLOG_ERROR("{}", e.what());
-            }
-        }
+    // 6. Offer the tool-print and material presets of the file next to the evaluated ones
+    if (has_new_presets) {
+        complete_kept_presets();
     }
 
     return {};

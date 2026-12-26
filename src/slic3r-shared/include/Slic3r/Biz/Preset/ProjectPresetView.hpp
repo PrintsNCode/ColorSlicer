@@ -517,9 +517,15 @@ public:
      */
     [[nodiscard]] auto match_rules() const
     {
-        const auto bundle_printer = Domain::Preset::find_printer_preset(m_evaluated_presets, m_hw_config_id, m_printer_id);
+        // The materials offered for a print preset of the project belong to the closest evaluated one.
+        const auto closest = m_runtime.closest_print.find({m_hw_config_id, m_printer_id, m_print_id});
+        const bool has_closest         = closest != m_runtime.closest_print.end();
+        const std::string& printer_id  = has_closest ? closest->second.first : m_printer_id;
+        const std::string& print_id    = has_closest ? closest->second.second : m_print_id;
+        const auto bundle_printer      = Domain::Preset::
+            find_printer_preset(m_evaluated_presets, m_hw_config_id, printer_id);
         const auto bundle_print =
-            bundle_printer ? bundle_printer->find_print_preset_by_id(m_print_id) : nullptr;
+            bundle_printer ? bundle_printer->find_print_preset_by_id(print_id) : nullptr;
         const auto bundle_span = bundle_print == nullptr ?
             std::span<const ValueParent>{} :
             bundle_print->materials.at(m_slot_index);

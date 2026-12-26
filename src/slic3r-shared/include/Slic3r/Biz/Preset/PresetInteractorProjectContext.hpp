@@ -2,6 +2,7 @@
 
 #include <map>
 #include <tuple>
+#include <utility>
 #include "Slic3r/Domain/SelectionId.hpp"
 #include "Slic3r/Domain/Preset/EvaluatedPreset.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractorConfigContainerContext.hpp"
@@ -63,6 +64,12 @@ struct RuntimePresets
      * belong to that print preset.
      */
     std::map<HwConfingPrinterPrintKey, AllSlotMaterials> material{};
+
+    /**
+     * @brief Printer and print preset ids of the evaluated print preset whose tool print and
+     * material presets are offered for a print preset of the project, see KeptPresets::complete().
+     */
+    std::map<HwConfingPrinterPrintKey, std::pair<std::string, std::string>> closest_print{};
 
     const Domain::Preset::HwPrinterConfig* find_printer_config_by_id(const std::string& hw_config_id) const;
     Domain::Preset::HwPrinterConfig* find_printer_config_by_id(const std::string& hw_config_id);

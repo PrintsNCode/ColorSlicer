@@ -23,6 +23,16 @@ Windows on GitHub and publishes the Release with the notes of `doc/releases/<tag
   layer slider, the extruders chosen for infill or supports, and color mixes.
 - *Sync colors from printer* closed the app with filaments in heads whose nozzles cannot print together (0.4 and 0.8).
   Now colors are proposed only for the heads that can, and the notification names an extruder which is left off.
+- Projects with their own presets, shown as "(From 3mf)": nothing else could be selected below them. The list of
+  filaments had only the one of the file (empty with the *PLA* filter), and the same for the print presets of the
+  tools, also for the ones of the printer after *Sync colors from printer*. Now the presets of PrusaSlicer and yours
+  are listed next to the ones of the file (PrusaSlicer 3.0.0-beta1 bug).
+- *Sync colors from printer* puts the filament presets of the printer (Prusament PLA for a head with PLA) instead of
+  keeping the ones of the file, and cancelling its window leaves the filaments as they were too.
+- Filament profiles: **From 3MF** filter, shown only when the opened file has its own filament settings. They can be
+  selected again at any time, on any extruder with the same nozzle. Changing the printer preset or the print
+  preset, or picking the same printer in the list, no longer drops the settings of the file.
+- A preset of a 3MF which is the same as the installed one is no longer listed as "(From 3mf)".
 - Command line with a printer profile: a 3MF of another slicer that uses extruders the printer does not have is
   printed with the first ones, or with the only one, instead of failing.
 - Arrange (D) on a full bed: the objects without a free place were piled up in its center, on top of the other ones and

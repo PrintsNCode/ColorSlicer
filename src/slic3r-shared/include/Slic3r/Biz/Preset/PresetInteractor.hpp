@@ -1309,6 +1309,15 @@ private:
     );
     void update_vendor_presets(std::mutex& mut, Domain::Preset::Bundle& preset_bundle, const std::string& vendor_id);
     void reload_vendor_presets(const std::string& vendor_id);
+
+    /**
+     * @brief The selected config container is about to use @p hw_config: the presets the project
+     * keeps go with it, see KeptPresets::carry_over().
+     */
+    void carry_over_kept_presets(const Domain::Preset::HwPrinterConfig& hw_config);
+
+    /** @brief The evaluated presets of @p hw_config changed, see KeptPresets::refresh(). */
+    void refresh_kept_presets(const Domain::Preset::HwPrinterConfig& hw_config);
     /**
      * @brief Points all config box interactors of @p selected_preset to the current original
      * presets.

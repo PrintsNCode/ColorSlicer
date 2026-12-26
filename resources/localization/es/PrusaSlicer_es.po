@@ -39761,6 +39761,12 @@ msgstr "Míos"
 msgid "Filament presets saved by me"
 msgstr "Ajustes de filamento creados por mí"
 
+msgid "From 3MF"
+msgstr "Del 3MF"
+
+msgid "Filament presets with the settings of the opened 3MF file"
+msgstr "Ajustes de filamento con la configuración del archivo 3MF abierto"
+
 msgid "Apply to all {}"
 msgstr "Aplicar a todos los {}"
 

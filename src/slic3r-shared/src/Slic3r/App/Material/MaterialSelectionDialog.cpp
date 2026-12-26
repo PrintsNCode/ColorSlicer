@@ -37,6 +37,13 @@ static std::string mine_filter_label()
     return Biz::_u8L("Mine");
 }
 
+static std::string file_filter_label()
+{
+    // TRN ColorSlicer: filter button next to All, PLA, PETG, ASA, Mine. Shows the filament presets
+    // which came with the opened 3MF file. Keep it short.
+    return Biz::_u8L("From 3MF");
+}
+
 static bool is_favorite(const Biz::Preset::PresetItem& preset_item)
 {
     return AppServices::instance()
@@ -307,11 +314,27 @@ void MaterialSelectionDialog::update_preset_list()
         return;
     }
 
+    update_file_filter(m_material_presets.at(m_material_index));
+
     m_preset_list = &m_material_presets.at(m_material_index);
     m_preset_list->add_listener<Biz::IListSelectionChangedListener>(this);
 
     m_material_filter->set_source_model(&m_preset_list->items());
     on_list_selection_changed(m_preset_list->selected_index());
+}
+
+void MaterialSelectionDialog::update_file_filter(const Biz::Preset::PresetItemObservableList& presets)
+{
+    bool has_file_presets = false;
+    for (size_t index = 0; index < presets.items().size() && !has_file_presets; ++index) {
+        has_file_presets = presets.items().at(index).preset_runtime_only();
+    }
+    m_type_filter_buttons.at(file_filter_label())->set_visible(has_file_presets);
+    // The list must not stay filtered by a button which is gone.
+    if (!has_file_presets && context().type_filter == file_filter_label()) {
+        context().type_filter.clear();
+        update_current_context();
+    }
 }
 
 void MaterialSelectionDialog::create_page_presets()
@@ -321,14 +344,23 @@ void MaterialSelectionDialog::create_page_presets()
     m_type_filters->set_gap(5_fpx);
     m_type_filters->set_flex_shrink(0);
 
-    // ColorSlicer: "Mine" shows the filaments the user saved.
-    for (const std::string& filter_btn_name :
-         std::initializer_list<std::string>{_u8L("All"), "PLA", "PETG", "ASA", mine_filter_label()})
+    // ColorSlicer: "Mine" shows the filaments the user saved, "From 3MF" the ones of the file.
+    for (const std::string& filter_btn_name : std::initializer_list<std::string>{
+             _u8L("All"),
+             "PLA",
+             "PETG",
+             "ASA",
+             mine_filter_label(),
+             file_filter_label()
+         })
     {
         LayoutButton* btn = m_type_filters->emplace_back<LayoutButton>(filter_btn_name);
         if (filter_btn_name == mine_filter_label()) {
             // TRN ColorSlicer tooltip of the "Mine" filter of the filament profiles.
             btn->set_tooltip(Biz::_u8L("Filament presets saved by me"));
+        } else if (filter_btn_name == file_filter_label()) {
+            // TRN ColorSlicer tooltip of the "From 3MF" filter of the filament profiles.
+            btn->set_tooltip(Biz::_u8L("Filament presets with the settings of the opened 3MF file"));
         }
         btn->set_checkable(true);
         btn->set_flex_grow(1.f);
@@ -350,6 +382,10 @@ void MaterialSelectionDialog::create_page_presets()
                 m_current_context.type_filter.empty() ? _u8L("All") : m_current_context.type_filter;
             if (type_filter == mine_filter_label()) {
                 if (data.origin != Domain::Preset::PresetOrigin::User) {
+                    return false;
+                }
+            } else if (type_filter == file_filter_label()) {
+                if (!data.preset_runtime_only()) {
                     return false;
                 }
             } else if (type_filter != _u8L("All") && has_filament_types(m_project_interactor)) {

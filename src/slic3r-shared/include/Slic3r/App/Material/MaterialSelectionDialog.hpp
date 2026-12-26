@@ -87,6 +87,8 @@ protected:
     void on_tab_selected(int current_index) override;
 
     void update_preset_list();
+    /// ColorSlicer: shows the "From 3MF" filter only if @p presets has presets of the opened file.
+    void update_file_filter(const Biz::Preset::PresetItemObservableList& presets);
 
     void create_page_presets();
     void create_page_materials();
