@@ -45,9 +45,26 @@ When a 3MF **without PrusaSlicer's own project data** is opened:
 3MF files saved by PrusaSlicer are loaded as before.
 
 This happens when the file is opened as a project (**File → Open project**, dragging a single 3MF into the window,
-or the **Add / Import** button while the current project is empty). If the project already has objects, the file
-is added to it and its colors are mapped to the nearest extruder color of the current printer; print settings are
-not imported in that case.
+or the **Add / Import** button while the current project is empty).
+
+### Files added to a project
+
+Every model keeps its colors, whatever the project has already and wherever the file comes from: BambuStudio,
+OrcaSlicer, CAD tools, OBJ, and projects saved by PrusaSlicer or ColorSlicer.
+
+- A color goes to the extruder that already has the same one. The extruders that print something never change.
+- Every other color gets an extruder that prints nothing, first the ones which are switched off. It is switched on,
+  with the color of the file, whether that filament is loaded in the printer or not.
+- When the free extruders are not enough, the model goes to a bed of its own printer group, with its colors and the
+  same printer. A notification tells it. Later files use that group too when their colors fit.
+- Undo removes the model, its printer group, and gives the extruders their colors back.
+- Objects pasted from another project or from another printer group work the same way. Dragging an object to a bed of
+  another printer group does not: it is printed with the extruders of that group.
+
+Only a file with more colors than the printer has extruders shares some: every object of it gets its own ones, and the
+colors left go to the nearest one. A 3MF or OBJ added as a part of an object stays in it, so there the nearest color is
+used when no extruder is free. Print settings are not imported in these cases. The tool `import_models` of the MCP
+server always adds files this way, also a single one to an empty project.
 
 ### Color sources understood
 
@@ -77,7 +94,7 @@ Only OBJ files with two or more colors are treated as colored.
 
 - In an **empty project with one extruder**, a colored OBJ starts a new project on the printer with the most
   tool slots (CORE One INDX), like a foreign 3MF.
-- In any other project, each color goes to the extruder with the nearest color.
+- In any other project it is added like a 3MF, see [Files added to a project](#files-added-to-a-project).
 
 ### Print settings translated
 
@@ -132,7 +149,10 @@ model) and the importer maps the palette to the real extruders afterwards.
 | `slic3r-shared/.../Format/3mf/ForeignPrint.{hpp,cpp}` | JSON parsing and the translation table |
 | `slic3r-shared/.../Format/3mf/ForeignPrintApply.cpp` | Writes translated values into the print preset |
 | `slic3r-shared/.../Format/ObjColors.{hpp,cpp}`, `OBJ.cpp`, `objparser.cpp` | OBJ vertex colors, `.mtl` reading, per-face palette |
-| `slic3r-shared/.../FileLoadingLogic.{hpp,cpp}` | `apply_imported_colors`, `remap_model_extruders`, `map_colors_to_extruders` |
+| `slic3r-shared/.../FileLoadingLogic.{hpp,cpp}` | `apply_imported_colors`, `remap_model_extruders` |
+| `slic3r-shared/.../ModelColors.{hpp,cpp}` | Extruders the model prints with, moving it to other ones, extruders and printer groups for the files added to a project |
+| `slic3r-shared/.../ProjectFileColors.{hpp,cpp}` | Colors of the objects of a PrusaSlicer project which are added to another one |
+| `slic3r-shared/.../App/Undo/PrinterGroupHistory.{hpp,cpp}` | Colors of the extruders, and tool changes and pauses of the layer slider, that undo brings back |
 | `slic3r-shared/.../ProjectInteractor.cpp` | Applies colors and settings to a freshly loaded project |
 | `slic3r-shared/.../Preset/PresetInteractor.{hpp,cpp}` | Selects the printer variant with the most tool slots |
 | `slic3r-domain/.../Project.{hpp,cpp}` | `ImportedColors`, `imported_colors()`, `imported_print_settings()` |
@@ -157,11 +177,15 @@ When you sync:
 - **You check every color in one window.** Two columns: each color of the model (swatch and name) and the
   extruder that will print it (swatch, name, *loaded* or *empty*). Colors without a matching filament are marked
   in orange and start on the closest loaded one. Pick another extruder in any row; an empty extruder takes that
-  color and you are told to load it. Cancel leaves everything as it was; Ctrl+Z undoes a sync.
+  color and you are told to load it. Cancel leaves everything as it was.
 - **Extruders follow the printer.** Extruders with a filament are switched on and empty ones nothing prints with
-  are switched off, also with an empty project.
-- Object and part extruders and multi-material painting are remapped, so painting is never lost. Each printer
-  group is synced on its own; the other groups keep their colors.
+  are switched off, also with an empty project. PrusaSlicer has no print profile for very different nozzles at once
+  (0.4 and 0.8): colors are proposed only for the heads that can print together, the other ones stay off.
+- **Everything printed with a color moves with it:** objects, parts and modifiers, multi-material painting, height
+  ranges, tool changes of the layer slider, the extruders chosen for infill or supports, and color mixes. Each
+  printer group is synced on its own; the other groups keep their colors.
+- **Ctrl+Z undoes a sync** with the colors of the extruders, the painting, the tool changes of the layer slider and
+  the extruders switched on. A color picked by hand is never undone together with another action.
 
 **Plates with different colors.** A BambuStudio / OrcaSlicer file whose plates print with different colors gets
 one printer group per set of colors (plates with the same colors share one). Every group has its own 8 extruder
@@ -169,12 +193,14 @@ colors, so no plate loses a color to another one, and syncing the group of one b
 were.
 
 Code: `PhysicalPrinterInteractor::sync_colors_with_printer`, `ProjectInteractor::fit_model_to_extruder_colors` /
-`apply_extruder_mapping`, `ColorImport::plan_slots`, `PrinterPresetSelector::connect_material_colors`,
-`IMessageDialogProvider::show_color_mapping_dialog` (`WX/ColorMappingDialog`),
-`FileLoadingLogic::plate_color_groups` / `apply_imported_colors_by_group`.
+`apply_extruder_mapping`, `ModelColors::move_to_extruders`, `ColorImport::plan_slots`,
+`PrinterPresetSelector::connect_material_colors`, `IMessageDialogProvider::show_color_mapping_dialog`
+(`WX/ColorMappingDialog`), `FileLoadingLogic::plate_color_groups` / `apply_imported_colors_by_group`.
 
 ### Other interface changes
 - **Discard all** in the unsaved-changes dialog.
+- **Undo keeps the layer slider.** In PrusaSlicer 3.0.0-beta1, undoing any action removes the tool changes, pauses and
+  G-codes of the layers.
 - **Delete user print presets** with the trash button next to the print preset (same removal as the *Remove preset* button of the print settings).
 - Collapsible **Extruder print presets** list, and collapsible **Filaments** list.
 - **Keep all** next to *Discard all*; tools with the same settings are saved as one tool print preset.
@@ -245,7 +271,7 @@ The build is **not notarized**. On first launch use right click → Open, or
 ## Tests
 
 ```bash
-./build/src/slic3r-shared/slic3r-shared-tests "[colors],[colorimport],[foreignprint],[objcolors]"
+./build/src/slic3r-shared/slic3r-shared-tests "[ColorSlicer],[colors],[colorimport],[foreignprint],[objcolors]"
 ```
 
 | Tag | Covers |
@@ -254,6 +280,9 @@ The build is **not notarized**. On first launch use right click → Open, or
 | `[colors]` | 3MF fixtures in `test/data/test_3mf/color_*.3mf` (basematerials, colorgroup, Bambu, per-part colors, plates), extruder remapping |
 | `[objcolors]` | OBJ vertex colors, `.mtl` materials, 0-255 colors, files without colors (`test/data/test_obj/`) |
 | `[foreignprint]` | JSON parsing, translation tables, applying values to a real print config box |
+| `[ModelColors]` | Files added to a project, syncing with a simulated Connect printer, undoing both |
+| `[undo]` | Which colors and tool changes undo brings back |
+| `[ColorSlicer]` | Everything else of ColorSlicer: beds, arranging, saving presets |
 
 Manually verified: a 10-filament, 2-plate 3MF from Anycubic Slicer Next on a *Prusa CORE One INDX* (8 tools):
 colors on both plates, settings highlighted as modified.
@@ -264,11 +293,14 @@ colors on both plates, settings highlighted as modified.
 - `paint_color` from Bambu/Orca is read as-is; files from Bambu Studio versions that changed the format may need adjusting.
 - Import of print settings is FFF only.
 - At most as many distinct colors as the printer has extruders; the rest are merged into the nearest one.
+- A 3MF with several volumes added as a part becomes one part without colors (PrusaSlicer merges the volumes).
 
 ## Upstream
 
-The color part is intended as a small, separate proposal to PrusaSlicer. This fork is where the settings
-translation lives. Related tools that solve the color part outside the slicer, by converting the file first:
+The color part is proposed to PrusaSlicer as two small, separate changes: the colors of 3MF files in
+[#16581](https://github.com/prusa3d/PrusaSlicer/pull/16581), and then syncing with the printer. ColorSlicer already
+has both, and more. This fork is where the settings translation lives. Related tools that solve the color part
+outside the slicer, by converting the file first:
 Panda2Prusa, PaintPort, BedReady. ColorSlicer does it inside the slicer, without a conversion step.
 
 ## Credits and license

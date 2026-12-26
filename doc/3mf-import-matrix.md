@@ -9,7 +9,7 @@ What ends up in the slicer:
 |---|---|
 | **project** | Opens as a project — shapes and settings |
 | **shapes only** | Any 3MF settings are dropped |
-| **shapes and colors** | ColorSlicer: colors of a 3MF from another application, or of an OBJ with colors, go to the extruder with the nearest color |
+| **shapes and colors** | ColorSlicer: the model keeps its colors, from any 3MF (also a PrusaSlicer project) and from an OBJ with colors. They take free extruders, or a printer group of their own |
 | **shapes, colors and print settings** | ColorSlicer: a 3MF from another application opened as a project keeps its colors and its print settings |
 | **nothing** | Nothing is placed on the plate |
 
@@ -104,5 +104,10 @@ The same 3MF behaves differently depending on how you bring it in — worth test
 - **"A new project" uses the empty one you already have.** When a model opens as its own project and
   the project on screen is still empty, that project is used instead of adding a tab — whether the
   slicer just started for the link or was already open.
+- **ColorSlicer: the colors of a 3MF come with its shapes on every route**, also where the tables say shapes
+  only: from Bambu Studio, Orca, a modelling tool or PrusaSlicer, and from an OBJ with colors. The extruders
+  that print something keep their colors and any other one may get a new color. When they are not enough, the
+  model goes to a bed of its own printer group, with its colors.
+  The notification says "Imported geometry and colors only." instead of "Imported geometry only."
 - **Czech wording** is not in the build yet: "Přidána pouze geometrie. Nastavení z 3MF bylo
   ignorováno pro zachování vašeho projektu."
