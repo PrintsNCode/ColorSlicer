@@ -1,3 +1,4 @@
+#include "Slic3r/Biz/ProjectFileColors.hpp"
 #include "Slic3r/Biz/FileLoadingLogic.hpp"
 #include "Slic3r/Biz/Format/STL.hpp"
 #include "Slic3r/Biz/Format/SVG.hpp"
@@ -796,7 +797,8 @@ static tl::expected<ImportedFileData, FileLoadError> read_data_from_file(
     const boost::filesystem::path& input_file_path,
     IMessageDialogProvider* dialog_provider,
     StepImportSettings* step_settings,
-    StepLoadingMultiple* step_loading_multiple
+    StepLoadingMultiple* step_loading_multiple,
+    bool with_project_colors
 )
 {
     ImportedFileData ret = {input_file_path.filename().string(), input_file_path};
@@ -848,6 +850,10 @@ static tl::expected<ImportedFileData, FileLoadError> read_data_from_file(
                 );
             }
 
+            // ColorSlicer: a PrusaSlicer project has colors too, the ones of its extruders.
+            if (with_project_colors) {
+                ProjectFileColors::collect(loaded_3mf);
+            }
             ret.model             = loaded_3mf.model;
             ret.geometry_only_3mf = true;
             ret.file_colors       = std::move(loaded_3mf.file_colors);
@@ -938,14 +944,16 @@ static tl::expected<ImportedFileData, FileLoadError> read_and_process_file(
     StepImportSettings* step_settings,
     Answer* answer_convert_from_meters         = nullptr,
     Answer* answer_convert_from_imperial_units = nullptr,
-    StepLoadingMultiple* step_loading_multiple = nullptr
+    StepLoadingMultiple* step_loading_multiple = nullptr,
+    bool with_project_colors                   = false
 )
 {
     auto data = read_data_from_file(
         input_file_path,
         dialog_provider,
         step_settings,
-        step_loading_multiple
+        step_loading_multiple,
+        with_project_colors
     );
     if (!data) {
         return data;
@@ -1067,7 +1075,8 @@ std::vector<ImportedFileData> read_files_for_import(
             step_settings,
             &answer_convert_from_meters,
             &answer_convert_from_imperial_units,
-            input_file_paths.size() > 1 ? &step_loading_multiple : nullptr
+            input_file_paths.size() > 1 ? &step_loading_multiple : nullptr,
+            true
         );
 
         if (!data) {
@@ -1351,6 +1360,45 @@ ProjectLoadData load_file_as_project(
     return {convert_to_project(std::move(loaded_3mf), dialog_provider), vendor_bundles};
 }
 
+namespace {
+
+/// The extruder of the settings, and the ones of the infill, of the supports...
+void remap_settings_extruders(
+    Domain::ConfigBox& settings,
+    const std::vector<unsigned>& extruder_of_state
+)
+{
+    // Nothing when the item names no extruder that changes.
+    const auto new_extruder = [&extruder_of_state](const ConfigItem& item) -> std::optional<int>
+    {
+        const bool is_extruder = item.name() == "extruder"
+            || item.def().option_group
+                == Domain::ConfigItemDef::OptionGroup::Print_MultiMaterial_ExtruderAssignment;
+        if (!is_extruder)
+            return std::nullopt;
+        const int extruder = item.get<int>();
+        if (extruder <= 0 || static_cast<size_t>(extruder) > extruder_of_state.size())
+            return std::nullopt;
+        return static_cast<int>(extruder_of_state[static_cast<size_t>(extruder) - 1]);
+    };
+
+    for (ConfigItem& item : settings.items.all_items())
+        if (const std::optional<int> extruder = new_extruder(item))
+            item.set(*extruder);
+    std::vector<std::pair<std::string, int>> overrides;
+    for (const ConfigItem& item : settings.overrides.overridden_items())
+        if (const std::optional<int> extruder = new_extruder(item))
+            overrides.emplace_back(item.name(), *extruder);
+    for (const auto& [name, extruder] : overrides) {
+        if (extruder == 0)
+            settings.overrides.disable(name);
+        else
+            settings.overrides.set(name, extruder);
+    }
+}
+
+} // namespace
+
 void remap_objects_extruders(
     const std::vector<ModelObject*>& objects,
     const std::vector<unsigned>& extruder_of_state
@@ -1361,23 +1409,20 @@ void remap_objects_extruders(
     for (ModelObject* object : objects) {
         if (object == nullptr)
             continue;
+        remap_settings_extruders(object->object_settings, extruder_of_state);
+        for (auto& [range, settings] : object->layer_config_ranges)
+            remap_settings_extruders(settings, extruder_of_state);
+        const int object_extruder = object->object_settings.items.opt("extruder").get<int>();
         for (ModelVolume* volume : object->volumes) {
-            const std::optional<ConfigItem> item =
-                volume->volume_settings.overrides.get("extruder");
-            size_t volume_extruder = item.has_value() && item->get<int>() > 0 ?
-                static_cast<size_t>(item->get<int>()) :
-                0;
-            if (volume_extruder >= 1 && volume_extruder <= extruder_of_state.size()) {
-                volume_extruder = extruder_of_state[volume_extruder - 1];
-                if (volume_extruder == 0)
-                    volume->volume_settings.overrides.disable("extruder");
-                else
-                    volume->volume_settings.overrides
-                        .set("extruder", static_cast<int>(volume_extruder));
-            }
-
+            remap_settings_extruders(volume->volume_settings, extruder_of_state);
             if (!volume->is_mm_painted())
                 continue;
+            const std::optional<ConfigItem> item =
+                volume->volume_settings.overrides.get("extruder");
+            const size_t volume_extruder = static_cast<size_t>(std::max(
+                item.has_value() && item->get<int>() > 0 ? item->get<int>() : object_extruder,
+                0
+            ));
 
             // Only the states of the volume: a large painting that does not change is not rebuilt.
             const std::vector<bool>& used_states =
@@ -1953,11 +1998,10 @@ read_model_from_file(const std::string& input_file, IMessageDialogProvider* dial
     Domain::Model model;
     if (processed_file.value().model.has_value()) {
         model = std::move(processed_file.value().model.value());
-        // ColorSlicer: the colors of the file are no extruders of a printer, it is printed without them.
-        remap_model_extruders(
-            model,
-            std::vector<unsigned>(processed_file.value().file_colors.size(), 0)
-        );
+        // ColorSlicer: the only color of a file is no choice of an extruder, the print settings make it.
+        if (processed_file.value().file_colors.size() == 1) {
+            remap_model_extruders(model, {0});
+        }
         model.add_default_instances();
     } else if (processed_file.value().mesh.has_value()) {
         ModelObject* new_object = model.add_object();

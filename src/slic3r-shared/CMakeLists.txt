@@ -1212,6 +1212,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/FitToBed.cpp
         include/Slic3r/Biz/ModelColors.hpp
         src/Slic3r/Biz/ModelColors.cpp
+        include/Slic3r/Biz/ProjectFileColors.hpp
+        src/Slic3r/Biz/ProjectFileColors.cpp
         include/Slic3r/Biz/ClipboardInteractor.hpp
         src/Slic3r/Biz/ClipboardInteractor.cpp
         include/Slic3r/Biz/ExtruderInteractor.hpp

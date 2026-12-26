@@ -37,6 +37,7 @@ enum class PopNotificationType
     PluginInstallationSuccess,
     PluginBundleDownloaded,
     GeometryOnlyImport,
+    ColorsInOtherPrinterGroup,
     ArchiveFilesSkipped,
     ArchiveOpenPostponed,
     UserAccountCredentialExpiry,

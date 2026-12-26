@@ -4,6 +4,7 @@
 #include "Slic3r/Domain/ElementRef.hpp"
 #include "Slic3r/Domain/SelectionId.hpp"
 
+#include <functional>
 #include <vector>
 
 namespace Slic3r::Biz {
@@ -54,6 +55,14 @@ public:
      */
     void paste(Domain::SelectionId project_id);
 
+    /**
+     * @brief ColorSlicer: pastes objects into the selected project in another way, see
+     * ModelColors::paste_objects(). It returns false when they have to be pasted as they are.
+     */
+    using PasteObjectsFn =
+        std::function<bool(Domain::SelectionId source_project_id, const Domain::ElementRefs& instances)>;
+    void set_paste_objects_fn(PasteObjectsFn fn);
+
 private:
     struct Clipboard
     {
@@ -73,6 +82,7 @@ private:
     const Domain::Workbench& m_workbench;
 
     Clipboard m_clipboard;
+    PasteObjectsFn m_paste_objects_fn;
 };
 
 } // namespace Slic3r::Biz

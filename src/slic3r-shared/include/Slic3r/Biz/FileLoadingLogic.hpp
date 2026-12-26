@@ -78,10 +78,11 @@ struct ImportedFileData
     bool geometry_only_3mf        = false;
     bool is_converted_from_inches = false;
     bool is_converted_from_meters = false;
-    // Colors of a 3MF written by another application, see Loaded3MF::file_colors. The extruders and the
-    // painting of the model refer to them until ModelColors::assign_extruders().
+    // Colors of the file: of its filaments or materials (Loaded3MF::file_colors), of its extruders when it is a
+    // PrusaSlicer project (ProjectFileColors). The extruders and the painting of the model refer to them until
+    // ModelColors::assign_extruders().
     std::vector<Format::ColorImport::Rgba> file_colors;
-    std::vector<bool> file_colors_used; // see Loaded3MF::file_colors_used
+    std::vector<bool> file_colors_used; // Which of them the model uses, all of them when it is empty.
     // Colors of an OBJ (vertex colors / materials). Turned into a painted model once the mesh is processed.
     std::optional<Format::ObjColors::Coloring> obj_coloring;
 };
@@ -168,9 +169,9 @@ ImportToSceneResult add_imported_files_to_scene(
 std::optional<Domain::ImportedColors> peek_obj_colors(const boost::filesystem::path& file_path);
 
 /**
- * Replaces the extruder / painting state s of every volume of the model with extruder_of_state[s - 1],
- * 0 leaves the volume and the painting without an extruder. States past the end of extruder_of_state are
- * left alone. All changes happen at once, so the mapping may swap extruders. Painting that ends with the
+ * Replaces the extruder / painting state s of every object, volume and height range of the model with
+ * extruder_of_state[s - 1], also the ones chosen for infill or supports. 0 leaves them and the painting
+ * without an extruder. States past the end of extruder_of_state are left alone. All changes happen at once, so the mapping may swap extruders. Painting that ends with the
  * extruder of its volume is removed, it is not needed.
  */
 void remap_model_extruders(Domain::Model& model, const std::vector<unsigned>& extruder_of_state);

@@ -449,8 +449,7 @@ AddedColorsPlan plan_added_colors(
     const std::vector<Rgba>& file_colors,
     const std::vector<bool>& used,
     const std::vector<std::optional<Rgba>>& extruders,
-    const std::vector<std::size_t>& free_extruders,
-    const bool only_similar
+    const std::vector<std::size_t>& free_extruders
 )
 {
     AddedColorsPlan plan;
@@ -463,38 +462,52 @@ AddedColorsPlan plan_added_colors(
             used_colors.push_back(i);
             used_lab.push_back(to_lab(file_colors[i]));
         }
-    std::vector<std::size_t> printing; // extruders with a color, their colors in printing_lab
-    std::vector<Lab> printing_lab;
+    std::vector<std::size_t> shared; // extruders with a color, their colors in shared_lab
+    std::vector<Lab> shared_lab;
     for (std::size_t j = 0; j < extruders.size(); ++j)
         if (extruders[j]) {
-            printing.push_back(j);
-            printing_lab.push_back(to_lab(*extruders[j]));
+            shared.push_back(j);
+            shared_lab.push_back(to_lab(*extruders[j]));
         }
 
-    // 1. A similar color is already there.
+    // 1. The same color is already there.
     std::vector<std::size_t> waiting; // indices of used_colors
-    const std::vector<int> match = match_within(used_lab, printing_lab, SUBSTITUTE_DELTA_E);
+    std::vector<bool> is_matched(shared.size(), false);
+    const std::vector<int> match = match_within(used_lab, shared_lab, SAME_COLOR_DELTA_E);
     for (std::size_t k = 0; k < used_colors.size(); ++k)
-        if (match[k] >= 0)
+        if (match[k] >= 0) {
+            is_matched[std::size_t(match[k])] = true;
             plan.extruder_of_file_color[used_colors[k]] =
-                unsigned(printing[std::size_t(match[k])] + 1);
-        else
+                unsigned(shared[std::size_t(match[k])] + 1);
+        } else
             waiting.push_back(k);
-    if (only_similar)
-        return plan;
+
+    // Extruders that keep their color, for the colors without room.
+    std::vector<std::size_t> printing;
+    std::vector<Lab> printing_lab;
+    std::vector<std::size_t> available = free_extruders;
+    for (std::size_t j = 0; j < shared.size(); ++j) {
+        if (is_matched[j])
+            std::erase(available, shared[j]);
+        if (std::find(available.begin(), available.end(), shared[j]) == available.end()) {
+            printing.push_back(shared[j]);
+            printing_lab.push_back(shared_lab[j]);
+        }
+    }
 
     // 2. A free extruder for every other one.
-    const std::size_t taken = std::min(waiting.size(), free_extruders.size());
+    const std::size_t taken = std::min(waiting.size(), available.size());
     for (std::size_t n = 0; n < taken; ++n) {
         const std::size_t k                = waiting[n];
         const std::size_t color            = used_colors[k];
-        plan.extruder_of_file_color[color] = unsigned(free_extruders[n] + 1);
-        plan.taken.emplace_back(free_extruders[n], file_colors[color]);
-        printing.push_back(free_extruders[n]);
+        plan.extruder_of_file_color[color] = unsigned(available[n] + 1);
+        plan.taken.emplace_back(available[n], file_colors[color]);
+        printing.push_back(available[n]);
         printing_lab.push_back(used_lab[k]);
     }
 
     // 3. No extruder left: the nearest color.
+    plan.merged = waiting.size() - taken;
     if (printing.empty())
         return plan;
     for (std::size_t n = taken; n < waiting.size(); ++n) {

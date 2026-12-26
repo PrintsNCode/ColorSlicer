@@ -250,15 +250,43 @@ TEST_CASE(
     CHECK(single.extruder_of_file_color == std::vector<unsigned>{1, 1});
 }
 
-TEST_CASE("plan_added_colors only for similar colors", "[colorimport][ColorSlicer]")
+TEST_CASE(
+    "plan_added_colors changes only extruders which print nothing",
+    "[colorimport][ColorSlicer]"
+)
 {
-    const Rgba white{250, 250, 250}, gray{128, 128, 128};
-    const std::vector<std::optional<Rgba>> extruders{Rgba{230, 30, 30}, white, std::nullopt};
+    const Rgba red{230, 30, 30}, white{250, 250, 250}, gray{128, 128, 128}, blue{0, 0, 255};
+    // Nothing is printed with the extruders 2 and 3, the second one has a color which may be shared.
+    const std::vector<std::optional<Rgba>> extruders{red, white, std::nullopt};
 
-    const AddedColorsPlan plan =
-        plan_added_colors({Rgba{255, 255, 255}, gray}, {}, extruders, {2}, true);
-    CHECK(plan.extruder_of_file_color == std::vector<unsigned>{2, 0});
-    CHECK(plan.taken.empty());
+    SECTION("a free one with the color of the file keeps it")
+    {
+        const AddedColorsPlan plan = plan_added_colors({gray, white}, {}, extruders, {1, 2});
+        CHECK(plan.extruder_of_file_color == std::vector<unsigned>{3, 2});
+        CHECK(plan.taken == std::vector<std::pair<std::size_t, Rgba>>{{2, gray}});
+        CHECK(plan.merged == 0);
+    }
+
+    SECTION("otherwise it gets another one")
+    {
+        const AddedColorsPlan plan = plan_added_colors({gray, blue}, {}, extruders, {2, 1});
+        CHECK(plan.extruder_of_file_color == std::vector<unsigned>{3, 2});
+        CHECK(plan.merged == 0);
+    }
+
+    SECTION("the colors without room are counted")
+    {
+        const AddedColorsPlan plan = plan_added_colors({gray, blue}, {}, {red, white}, {});
+        CHECK(plan.extruder_of_file_color[0] != 0);
+        CHECK(plan.merged == 2);
+    }
+
+    SECTION("a shade is not the same color")
+    {
+        const Rgba lavender{201, 192, 228};
+        const AddedColorsPlan plan = plan_added_colors({lavender}, {}, extruders, {2});
+        CHECK(plan.extruder_of_file_color == std::vector<unsigned>{3});
+    }
 }
 
 TEST_CASE("connect_material_colors reads the color of every loaded filament", "[colorimport]")

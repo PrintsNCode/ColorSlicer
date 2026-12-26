@@ -94,6 +94,11 @@ void ClipboardInteractor::paste(const SelectionId project_id)
     }
 }
 
+void ClipboardInteractor::set_paste_objects_fn(PasteObjectsFn fn)
+{
+    m_paste_objects_fn = std::move(fn);
+}
+
 void ClipboardInteractor::Clipboard::clear()
 {
     this->source_project_id = Domain::INVALID_ID;
@@ -108,6 +113,12 @@ bool ClipboardInteractor::Clipboard::is_empty() const
 
 void ClipboardInteractor::paste_objects(const SelectionId project_id)
 {
+    if (m_paste_objects_fn
+        && m_paste_objects_fn(m_clipboard.source_project_id, m_clipboard.selected_elements))
+    {
+        return;
+    }
+
     const ModelObjectPtrs new_objects = m_scene_interactor.clone_objects_from_project(
         m_clipboard.source_project_id,
         m_clipboard.selected_elements

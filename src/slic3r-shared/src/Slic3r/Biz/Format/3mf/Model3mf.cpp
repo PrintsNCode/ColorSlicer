@@ -28,6 +28,7 @@
 
 #include <boost/spirit/include/karma.hpp>
 
+#include "Slic3r/Log.hpp"
 #include "Slic3r/Utils.hpp" // ScopeGuard
 #include "Slic3r/Version.hpp"
 
@@ -309,6 +310,17 @@ void process_vertex_atts(LoadedModelFile &model, const XML_Char **atts, int num_
     // TODO: check that x,y and z was setted?
 }
 
+/// ColorSlicer: nil when it is not valid, some tools write other texts there and the file is fine otherwise.
+boost::uuids::uuid parse_uuid(const XML_Char* value_str)
+{
+    try {
+        return boost::uuids::string_generator{}(value_str);
+    } catch (const std::exception&) {
+        SPDLOG_WARN("Invalid UUID in the 3MF file: {}", value_str);
+        return boost::uuids::uuid{};
+    }
+}
+
 int parse_int(const XML_Char *value_str) {
     assert(value_str != nullptr);
     int value = 0;    
@@ -580,8 +592,7 @@ void process_object_attr(LoadedModelFile &model, const Attributes &attributes, R
             object.pindex = parse_int(attr.value);
         } else if (!model.model->prod_ns.empty() && 
                    ::strcmp(attr.name, (model.model->prod_ns + ':' + UUID_ATTR).c_str()) == 0) {
-            boost::uuids::string_generator gen;
-            object.uuid = gen(attr.value);
+            object.uuid = parse_uuid(attr.value);
         } else {
             process_unknown_attr(Read3mfIssueType::model_object_unknown_attr, attr, collected_issues);
         }
@@ -692,8 +703,7 @@ void process_build_atts(LoadedModelFile &model, const Attributes &attributes, Re
     for (const Attribute &attr : attributes) {
         if (!model.model->prod_ns.empty() &&
             ::strcmp(attr.name, (model.model->prod_ns + ':' + UUID_ATTR).c_str()) == 0) {
-            boost::uuids::string_generator gen;
-            model.model->build.uuid = gen(attr.value);
+            model.model->build.uuid = parse_uuid(attr.value);
         } else {
             process_unknown_attr(Read3mfIssueType::model_build_unknown_attr, attr, collected_issues);
         }
@@ -732,8 +742,7 @@ void process_component_attr(LoadedModelFile &model, const Attributes &attributes
             if (::strcmp(attr.name, (model.model->prod_ns + ':' + PATH_ATTR).c_str()) == 0) {
                 component.path = std::string(attr.value);
             } else if (::strcmp(attr.name, (model.model->prod_ns + ':' + UUID_ATTR).c_str()) == 0) {
-                boost::uuids::string_generator gen;
-                component.uuid = gen(attr.value);
+                component.uuid = parse_uuid(attr.value);
             }
         } else {
             process_unknown_attr(Read3mfIssueType::model_object_unknown_attr, attr, collected_issues);
@@ -769,8 +778,7 @@ void process_item_attr(LoadedModelFile &model, const Attributes &attributes, Rea
             if (::strcmp(attr.name, (model.model->prod_ns + ':' + PATH_ATTR).c_str()) == 0) {
                 item.path = std::string(attr.value);
             } else if (::strcmp(attr.name, (model.model->prod_ns + ':' + UUID_ATTR).c_str()) == 0) {
-                boost::uuids::string_generator gen;
-                item.uuid = gen(attr.value);
+                item.uuid = parse_uuid(attr.value);
             }
         } else {
             process_unknown_attr(Read3mfIssueType::model_item_unknown_attr, attr, collected_issues);

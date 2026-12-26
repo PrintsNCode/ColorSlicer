@@ -71,6 +71,23 @@ void ProjectInteractor::wire_object_list_interactor()
     add_listener<IConfigContainerListChangedListener>(&oli);
 
     oli.bind_project_interactor(*this);
+
+    // ColorSlicer: objects pasted from another project or printer group keep their colors.
+    m_clipboard_interactor.set_paste_objects_fn(
+        [this](SelectionId source_project_id, const ElementRefs& instances)
+        {
+            const std::optional<ModelColors::AddedModels> pasted{
+                ModelColors::paste_objects(*this, source_project_id, instances)
+            };
+            if (pasted.has_value() && !pasted->moved_files.empty()) {
+                invoke_listeners<IProjectsChangedListener>(
+                    [&pasted](IProjectsChangedListener* l)
+                    { l->on_colors_do_not_fit(pasted->moved_files); }
+                );
+            }
+            return pasted.has_value();
+        }
+    );
 }
 
 Domain::SelectionId ProjectInteractor::Selection::config_container_id() const
@@ -1811,21 +1828,17 @@ std::string ProjectInteractor::load_models_to_project(
 
         // The bed is taken now, the user could change it during the loading.
         Domain::BedRef bed{scene_interactor().bed_selection().last_selected_bed()};
-        const Domain::ConfigContainer* config_container{selected_bed_config_container(bed)};
-        const Domain::BedInstance& bed_instance{
-            config_container->find_bed_instance(bed.instance_id)
-        };
-        // ColorSlicer: extruders for the colors of files written by other applications.
-        const bool has_colors{ModelColors::assign_extruders(*this, data)};
-        const FileLoadingLogic::ImportToSceneResult import_result{
-            FileLoadingLogic::add_imported_files_to_scene(
-                std::move(data),
-                scene_interactor(),
-                config_container->bed().center()
-                    + Biz::Algorithms::Point::to_2d(bed_instance.transformation.get_offset()),
-                import_options
-            )
-        };
+        selected_bed_config_container(bed);
+        // ColorSlicer: every model keeps its colors. As arrange_added_instances(), but an object larger than
+        // the bed (a file in meters) is scaled down after asking, so it ends on the bed.
+        const ModelColors::AddedModels import_result{ModelColors::add_files(
+            *this,
+            std::move(data),
+            bed,
+            import_options,
+            dialog_provider,
+            UndoSnapshotType::AddObject
+        )};
         if (import_result.instances.empty()) {
             return FileOpen::FileLoadResult::Failed;
         }
@@ -1834,29 +1847,21 @@ std::string ProjectInteractor::load_models_to_project(
             set_project_dir(project_id, first_path);
         }
 
-        // ColorSlicer: as arrange_added_instances(), but an object larger than the bed (a file
-        // in meters) is scaled down after asking, so it ends on the bed.
-        if (selected_project_id() == project_id) {
-            FitToBed::move_instances_to_bed(
-                *this,
-                import_result.instances,
-                bed,
-                dialog_provider,
-                UndoSnapshotType::AddObject
-            );
-        } else {
-            arrange_interactor().arrange_added_instances(
-                project_id,
-                import_result.instances,
-                bed,
-                UndoSnapshotType::AddObject
+        if (import_result.geometry_only_3mf) {
+            invoke_listeners<IProjectsChangedListener>(
+                [has_colors = import_result.has_colors](IProjectsChangedListener* l)
+                {
+                    has_colors ?
+                        l->on_geometry_and_colors_imported() :
+                        l->on_geometry_only_imported();
+                }
             );
         }
-
-        if (import_result.geometry_only_3mf) {
-            invoke_listeners<IProjectsChangedListener>([has_colors](IProjectsChangedListener* l) {
-                has_colors ? l->on_geometry_and_colors_imported() : l->on_geometry_only_imported();
-            });
+        if (!import_result.moved_files.empty()) {
+            invoke_listeners<IProjectsChangedListener>(
+                [&import_result](IProjectsChangedListener* l)
+                { l->on_colors_do_not_fit(import_result.moved_files); }
+            );
         }
         invoke_listeners<IProjectsChangedListener>(
             [project_id, &import_result](IProjectsChangedListener* l)
@@ -1912,7 +1917,7 @@ void ProjectInteractor::load_volumes_to_selected_object(
             );
             return FileOpen::FileLoadResult::Failed;
         }
-        // ColorSlicer: extruders for the colors of files written by other applications.
+        // ColorSlicer: extruders for the colors of the files.
         ModelColors::assign_part_extruders(*this, data, volume_type);
         const Domain::ElementRefs volumes{
             FileLoadingLogic::add_imported_volumes_to_selected_object(

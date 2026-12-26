@@ -143,9 +143,9 @@ ExtruderPlan plan_extruders(
     const std::vector<Rgba>& file_colors, const std::vector<bool>& used, std::size_t slot_count
 );
 
-/// plan_added_colors(): colors up to this distance (CIE76 delta E) print with the same extruder. Two shades
-/// of the same filament color stay well below it.
-inline constexpr double SUBSTITUTE_DELTA_E = 20.;
+/// plan_added_colors(): colors up to this distance (CIE76 delta E) are the same filament, so they share an
+/// extruder. A model that keeps its colors must not change to the eye, so only nearly equal ones do.
+inline constexpr double SAME_COLOR_DELTA_E = 10.;
 
 /// plan_slots(): a color of the model goes to a loaded filament up to this distance (CIE76 delta E),
 /// so two clearly different shades of one color (a dark red model, a bright red spool) still pair,
@@ -158,31 +158,31 @@ struct AddedColorsPlan
     std::vector<unsigned> extruder_of_file_color;
     /// Free extruders (0-based) that got a color of the file.
     std::vector<std::pair<std::size_t, Rgba>> taken;
+    /// Colors that found no room: they are printed with the nearest color.
+    std::size_t merged{0};
 };
 
 /**
  * ColorSlicer: decides which extruder prints each color of a file added to a project that already
  * prints with other colors.
  *
- * - A color goes to the extruder that prints a similar one (delta E <= SUBSTITUTE_DELTA_E). The colors of
- *   one file never share an extruder this way: two blues stay apart while there is room.
+ * - A color goes to the extruder that has the same one (delta E <= SAME_COLOR_DELTA_E). The colors of one
+ *   file never share an extruder this way.
  * - Every other color gets a free extruder, in the order of the file.
  * - Without a free extruder it goes to the nearest color.
  *
  * A color the geometry does not use gets no extruder.
  *
  * @param used           Which of the colors the geometry uses. Colors past its end count as used.
- * @param extruders      Color of every extruder in use, nullopt for the other ones.
- * @param free_extruders Extruders (0-based) that may get a new color, in the order they are taken.
- * @param only_similar   A color without a similar one gets no extruder either: its model is printed like
- *                       one without colors. For a file with one color, CAD tools always write one.
+ * @param extruders      Color of every extruder that may be shared, nullopt for the other ones.
+ * @param free_extruders Extruders (0-based) that may get a new color, in the order they are taken. One of
+ *                       them may have a color too: it is not taken when a color of the file shares it.
  */
 AddedColorsPlan plan_added_colors(
     const std::vector<Rgba>& file_colors,
     const std::vector<bool>& used,
     const std::vector<std::optional<Rgba>>& extruders,
-    const std::vector<std::size_t>& free_extruders,
-    bool only_similar = false
+    const std::vector<std::size_t>& free_extruders
 );
 
 struct SlotPlan

@@ -10,6 +10,7 @@
 #include "Slic3r/Biz/Config/ConfigLoad.hpp"
 #include "Slic3r/Biz/ExtruderInteractor.hpp"
 #include "Slic3r/Biz/FileLoadingLogic.hpp"
+#include "Slic3r/Biz/ModelColors.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
 #include "Slic3r/Domain/Bed.hpp"
 #include "Slic3r/Domain/Model.hpp"
@@ -557,6 +558,8 @@ bool load_print_data(
             if (!apply_profile_presets(runtime, init_params)) {
                 return false;
             }
+            // ColorSlicer: a file of another application may use more extruders than the printer has.
+            ModelColors::fit_to_extruders(project_interactor);
         }
 
         if (!apply_config_overrides(runtime, init_params)) {

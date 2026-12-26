@@ -24596,6 +24596,18 @@ msgstr "Colores sincronizados con la impresora."
 msgid "Colors synced with the printer: {}."
 msgstr "Colores sincronizados con la impresora: {}."
 
+#. TRN ColorSlicer notification header: an added model went to a bed of another printer group.
+msgid "Added to its own printer group."
+msgstr "Añadido en su propio grupo de impresora."
+
+#. TRN ColorSlicer notification body. {} is a list of file names, like "dragon.3mf".
+msgid ""
+"{}: the free extruders are not enough for its colors, so it is on another bed "
+"with them."
+msgstr ""
+"{}: sus colores no caben en los extrusores libres. Está en otra cama, con sus "
+"propios colores."
+
 #. TRN ColorSlicer notification. {} is a list of extruder numbers, like "2, 4".
 #: src/slic3r-shared/src/Slic3r/Biz/PhysicalPrinter/PhysicalPrinterInteractor.cpp:615
 msgid ""

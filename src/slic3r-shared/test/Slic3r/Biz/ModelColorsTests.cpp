@@ -36,6 +36,7 @@
 
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -147,14 +148,7 @@ struct ModelColorsFixture :
         store            = owned_store.get();
         store->set_gizmo_controller(&gizmos);
         project_interactor.set_undo_provider(std::move(owned_store));
-        project_interactor.new_project();
-        // The XL configs of the test bundle have no printer presets, so a CORE One gets more tools.
-        single_extruder_id = find_printer_config_id("c1-default");
-        auto config        = workbench.preset_bundle().printer_configs.at(single_extruder_id);
-        config.tool_count  = 5;
-        config.tools.resize(5, config.tools.front());
-        REQUIRE(project_interactor.preset_interactor().select_external_printer_config(config));
-        REQUIRE(slot_count() == 5);
+        new_project_with_five_extruders();
         set_colors({"#FF0000", "#111111", "#222222", "#333333", "#444444"});
         undo().take_snapshot(UndoSnapshotType::SelectPrinterPreset);
         project_interactor.add_listener<Biz::IProjectsChangedListener>(this);
@@ -165,6 +159,18 @@ struct ModelColorsFixture :
         project_interactor.remove_listener<Biz::IProjectsChangedListener>(this);
     }
 
+    void new_project_with_five_extruders()
+    {
+        project_interactor.new_project();
+        // The XL configs of the test bundle have no printer presets, so a CORE One gets more tools.
+        single_extruder_id = find_printer_config_id("c1-default");
+        auto config        = workbench.preset_bundle().printer_configs.at(single_extruder_id);
+        config.tool_count  = 5;
+        config.tools.resize(5, config.tools.front());
+        REQUIRE(project_interactor.preset_interactor().select_external_printer_config(config));
+        REQUIRE(slot_count() == 5);
+    }
+
     void on_geometry_only_imported() override
     {
         notifications.emplace_back("geometry");
@@ -173,6 +179,11 @@ struct ModelColorsFixture :
     void on_geometry_and_colors_imported() override
     {
         notifications.emplace_back("geometry and colors");
+    }
+
+    void on_colors_do_not_fit(const Strings& file_names) override
+    {
+        moved.insert(moved.end(), file_names.begin(), file_names.end());
     }
 
     Biz::IUndoProvider& undo()
@@ -326,9 +337,10 @@ struct ModelColorsFixture :
         );
     }
 
-    void import(std::vector<fs::path> paths)
+    /// @param added Objects in the files, 0 for one in every file.
+    void import(std::vector<fs::path> paths, size_t added = 0)
     {
-        const size_t object_count = model().objects.size() + paths.size();
+        const size_t object_count = model().objects.size() + (added > 0 ? added : paths.size());
         const size_t steps        = step_count();
         std::optional<Biz::FileOpen::FileLoadResult> result;
         project_interactor.load_models_to_project(
@@ -420,6 +432,7 @@ struct ModelColorsFixture :
     App::Undo::Store* store{nullptr}; ///< Owned by the project interactor.
     std::string single_extruder_id;
     Strings notifications;
+    Strings moved; ///< Files added to another printer group than the selected one.
 };
 
 } // namespace
@@ -464,18 +477,18 @@ TEST_CASE_METHOD(
         CHECK(enabled() == Flags{true, true, true, true, false});
     }
 
-    SECTION("without extruders left the nearest color is used")
+    SECTION("an extruder which prints nothing may change, also when it is on")
     {
         project_interactor.preset_interactor().set_enabled_extruders(Flags(5, true));
-        const Strings before{"#FF0000", "#FFFFFF", "#00FF00", "#1111AA", "#FFFF00"};
-        set_colors(before);
+        set_colors({"#FF0000", "#FFFFFF", "#00FF00", "#1111AA", "#FFFF00"});
 
         import({foreign_file("#0000FF", "#FFFFFF")});
 
         CHECK(extruder(last_volume()) == 2);
-        CHECK(painting(last_volume()) == "1C");
-        CHECK(colors() == before);
+        CHECK(painting(last_volume()) == "0C");
+        CHECK(colors() == Strings{"#FF0000", "#FFFFFF", "#0000FF", "#1111AA", "#FFFF00"});
         CHECK(enabled() == Flags(5, true));
+        CHECK(moved.empty());
     }
 
     SECTION("undo and redo bring the colors and the extruders back")
@@ -499,32 +512,38 @@ TEST_CASE_METHOD(
 
 TEST_CASE_METHOD(
     ModelColorsFixture,
-    "ColorSlicer: the only color of the added files switches on no extruder",
+    "ColorSlicer: a file with one color keeps it",
     "[ModelColors][ColorSlicer]"
 )
 {
     add_cube(1);
     project_interactor.preset_interactor().set_enabled_extruders({true, true, false, false, false});
     set_colors({"#FF0000", "#FFFFFF"});
-    const Strings before = colors();
 
-    import({cad_file("#F8F8F8")});
-    CHECK(extruder(last_volume()) == 2);
+    SECTION("a CAD application")
+    {
+        import({cad_file("#F8F8F8")});
+        CHECK(extruder(last_volume()) == 2);
+        import({cad_file("#0000FF")});
+        CHECK(extruder(last_volume()) == 3);
+        import({cad_file("#0000FF"), cad_file("#00FF00")});
+        CHECK(extruder(last_volume()) == 4);
+        CHECK(colors() == Strings{"#FF0000", "#FFFFFF", "#0000FF", "#00FF00", "#444444"});
+        CHECK(enabled() == Flags{true, true, true, true, false});
+    }
 
-    notifications.clear();
-    import({cad_file("#0000FF")});
-    CHECK(extruder(last_volume()) == 0);
-    CHECK(notifications == Strings{"geometry"});
-    import({cad_file("#0000FF"), cad_file("#0000FF")});
-    CHECK(extruder(last_volume()) == 0);
-    CHECK(colors() == before);
-    CHECK(enabled() == Flags{true, true, false, false, false});
-
-    // Files of different colors are not like that.
-    import({cad_file("#0000FF"), cad_file("#00FF00")});
-    CHECK(extruder(last_volume()) == 4);
-    CHECK(colors() == Strings{"#FF0000", "#FFFFFF", "#0000FF", "#00FF00", "#444444"});
-    CHECK(enabled() == Flags{true, true, true, true, false});
+    SECTION("BambuStudio with one filament")
+    {
+        const auto path = Biz::FileOpen::Tests::write_zip(
+            temp.path() / "one_filament.3mf",
+            {{"3D/3dmodel.model", cube_model("", "", "")},
+             {"Metadata/project_settings.config", R"({"filament_colour": ["#00FF00"]})"},
+             {"Metadata/model_settings.config", R"(<config><object id="1"/></config>)"}}
+        );
+        import({path});
+        CHECK(extruder(*model().objects.back()) == 3);
+        CHECK(colors().at(2) == "#00FF00");
+    }
 }
 
 TEST_CASE_METHOD(
@@ -596,23 +615,267 @@ TEST_CASE_METHOD(
 
 TEST_CASE_METHOD(
     ModelColorsFixture,
-    "ColorSlicer: an added PrusaSlicer 3MF switches on the extruders it prints with",
+    "ColorSlicer: an added PrusaSlicer 3MF keeps its colors",
     "[ModelColors][ColorSlicer]"
 )
 {
+    // Yellow with blue infill, painted with green. Its second object has no extruder: red prints it.
+    set_colors({"#FF0000", "#0000FF", "#00FF00", "#FFFF00", "#444444"});
     const fs::path path = temp.path() / "native.3mf";
     ModelObject& cube   = add_cube(4);
     cube.object_settings.overrides.set("infill_extruder", 2);
+    paint(*cube.volumes.front(), {TriangleStateType::Extruder3});
+    add_cube(0);
     Slic3r::store_3mf(path.string(), project_interactor.selected_project());
-    cube.object_settings.items.opt("extruder").set(1);
-    cube.object_settings.overrides.disable("infill_extruder");
-    const Strings before = colors();
+    new_project_with_five_extruders();
+    set_colors({"#FFFFFF", "#111111", "#222222", "#333333", "#444444"});
+    add_cube(1);
+    REQUIRE(model().objects.size() == 1);
 
-    import({path});
+    import({path}, 2);
 
-    CHECK(extruder(*model().objects.back()) == 4);
-    CHECK(colors() == before);
-    CHECK(enabled() == Flags{true, true, false, true, false});
+    CHECK(colors() == Strings{"#FFFFFF", "#FF0000", "#0000FF", "#00FF00", "#FFFF00"});
+    CHECK(enabled() == Flags(5, true));
+    const ModelObject& added = *model().objects.at(1);
+    CHECK(extruder(added) == 5);
+    CHECK(added.object_settings.overrides.get("infill_extruder")->get<int>() == 3);
+    CHECK(painting(*added.volumes.front()) == "1C");
+    CHECK(extruder(*model().objects.at(2)) == 2);
+    CHECK(notifications == Strings{"geometry and colors"});
+    CHECK(moved.empty());
+
+    // The same file again changes nothing.
+    import({path}, 2);
+    CHECK(extruder(*model().objects.at(3)) == 5);
+    CHECK(project_interactor.selected_project().config_containers().size() == 1);
+}
+
+TEST_CASE_METHOD(
+    ModelColorsFixture,
+    "ColorSlicer: a model whose colors do not fit gets a printer group",
+    "[ModelColors][ColorSlicer]"
+)
+{
+    const auto groups = [this]() -> const Domain::Project::ConfigContainerList&
+    { return project_interactor.selected_project().config_containers(); };
+    const auto colors_of = [](const Domain::ConfigContainer& group)
+    { return group.project_settings().items.opt("extruder_colour").get<Strings>(); };
+    const auto group_of = [this](size_t object)
+    { return model().objects.at(object)->instances.front()->get_last_bed().config_container_id; };
+
+    // Four extruders print, one is free.
+    const Strings used{"#FF0000", "#FFFFFF", "#FFFF00", "#FF00FF", "#444444"};
+    set_colors(used);
+    for (const int extruder : {1, 2, 3, 4}) {
+        add_cube(extruder);
+    }
+    const Domain::SelectionId first = project_interactor.selected_config_container_id();
+    const fs::path file             = foreign_file("#0000FF", "#00FF00");
+
+    import({file});
+
+    REQUIRE(groups().size() == 2);
+    const Domain::ConfigContainer& second = *groups().back();
+    CHECK(colors_of(*groups().front()) == used);
+    CHECK(group_of(4) == second.id().id);
+    CHECK(extruder(last_volume()) == 2);
+    CHECK(painting(last_volume()) == "4");
+    CHECK(colors_of(second).at(0) == "#0000FF");
+    CHECK(colors_of(second).at(1) == "#00FF00");
+    CHECK(
+        second.selected_preset().hw_config.id == groups().front()->selected_preset().hw_config.id
+    );
+    CHECK(second.selected_preset().is_extruder_enabled(1));
+    CHECK_FALSE(second.selected_preset().is_extruder_enabled(2));
+    CHECK(project_interactor.selected_config_container_id() == second.id().id);
+    REQUIRE(moved.size() == 1);
+
+    SECTION("undo and redo")
+    {
+        go_back();
+        CHECK(model().objects.size() == 4);
+        CHECK(groups().size() == 1);
+        CHECK(colors() == used);
+
+        go_forward();
+        REQUIRE(groups().size() == 2);
+        CHECK(colors_of(*groups().back()).at(0) == "#0000FF");
+        CHECK(colors_of(*groups().back()).at(1) == "#00FF00");
+        CHECK(group_of(4) == groups().back()->id().id);
+    }
+
+    SECTION("the group is used again")
+    {
+        project_interactor.select_config_container(first);
+        import({file});
+        CHECK(groups().size() == 2);
+        CHECK(group_of(5) == second.id().id);
+
+        // A color more fits in the first one.
+        project_interactor.select_config_container(first);
+        import({cad_file("#00FFFF")});
+        CHECK(groups().size() == 2);
+        CHECK(group_of(6) == first);
+        CHECK(colors_of(*groups().front()).at(4) == "#00FFFF");
+    }
+
+    SECTION("files added at once go where their colors fit")
+    {
+        project_interactor.select_config_container(first);
+        import({cad_file("#FF0000"), file, foreign_file("#123456", "#ABCDEF")});
+        CHECK(groups().size() == 2);
+        CHECK(group_of(5) == first);
+        CHECK(group_of(6) == second.id().id);
+        CHECK(group_of(7) == second.id().id);
+        CHECK(colors_of(second).at(2) == "#123456");
+        CHECK(colors_of(second).at(3) == "#ABCDEF");
+        CHECK(project_interactor.selected_config_container_id() == first);
+    }
+}
+
+TEST_CASE_METHOD(
+    ModelColorsFixture,
+    "ColorSlicer: a model added to an empty printer group sets its colors",
+    "[ModelColors][ColorSlicer]"
+)
+{
+    add_cube(1);
+    const Strings first = colors();
+    project_interactor.add_config_container();
+    undo().take_snapshot(UndoSnapshotType::AddConfigContainer);
+    project_interactor.preset_interactor().set_enabled_extruders(Flags(5, true));
+
+    import({foreign_file("#0000FF", "#00FF00")});
+
+    CHECK(project_interactor.selected_project().config_containers().size() == 2);
+    CHECK(colors().at(0) == "#0000FF");
+    CHECK(colors().at(1) == "#00FF00");
+    CHECK(
+        project_interactor.selected_project()
+            .config_containers()
+            .front()
+            ->project_settings()
+            .items.opt("extruder_colour")
+            .get<Strings>()
+        == first
+    );
+}
+
+TEST_CASE_METHOD(
+    ModelColorsFixture,
+    "ColorSlicer: objects of a file with more colors than extruders keep theirs",
+    "[ModelColors][ColorSlicer]"
+)
+{
+    // Two printer groups of a PrusaSlicer project, five colors each.
+    const Strings left{"#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF"};
+    const Strings right{"#800000", "#008000", "#FFFFFF", "#808080", "#00FFFF"};
+    const auto add_painted = [this]
+    {
+        ModelObject& cube               = add_cube(1);
+        Domain::ModelInstance& instance = *cube.instances.front();
+        instance.set_offset(bed().transformation.get_offset() + Domain::Vec3d{50., 50., 0.});
+        paint(
+            *cube.volumes.front(),
+            {TriangleStateType::Extruder2,
+             TriangleStateType::Extruder3,
+             TriangleStateType::Extruder4,
+             TriangleStateType::Extruder5}
+        );
+    };
+    set_colors(left);
+    add_painted();
+    project_interactor.add_config_container();
+    set_colors(right);
+    add_painted();
+    const fs::path path = temp.path() / "two_groups.3mf";
+    Slic3r::store_3mf(path.string(), project_interactor.selected_project());
+
+    new_project_with_five_extruders();
+    set_colors({"#123456", "#111111", "#222222", "#333333", "#444444"});
+    add_cube(1);
+
+    import({path}, 2);
+
+    const auto& groups = project_interactor.selected_project().config_containers();
+    REQUIRE(groups.size() == 3);
+    std::set<Strings> found;
+    for (size_t g = 1; g < 3; ++g) {
+        found.insert(groups.at(g)->project_settings().items.opt("extruder_colour").get<Strings>());
+    }
+    CHECK(found == std::set<Strings>{left, right});
+}
+
+TEST_CASE_METHOD(
+    ModelColorsFixture,
+    "ColorSlicer: pasted objects keep their colors",
+    "[ModelColors][ColorSlicer]"
+)
+{
+    set_colors({"#0000FF", "#00FF00", "#FFFFFF", "#333333", "#444444"});
+    ModelObject& cube = add_cube(0);
+    paint(*cube.volumes.front(), {TriangleStateType::Extruder2});
+    const Domain::SelectionId source = project_interactor.selected_project_id();
+    const auto copy                  = [&]
+    {
+        project_interactor.scene_interactor().set_object_selection(
+            {Biz::Scene::SelectionMode::Instance,
+             {Domain::ElementRef{cube.id().id, cube.instances.front()->id().id}}}
+        );
+        project_interactor.clipboard_interactor().copy(source);
+    };
+    const auto paste = [this]
+    {
+        const size_t steps = step_count();
+        project_interactor.clipboard_interactor().paste(project_interactor.selected_project_id());
+        REQUIRE(
+            Tests::dispatch_until(main_thread_dispatcher, [&] { return step_count() > steps; })
+        );
+    };
+    copy();
+
+    SECTION("in the same printer group nothing changes")
+    {
+        const Strings before = colors();
+        paste();
+        REQUIRE(model().objects.size() == 2);
+        CHECK(extruder(*model().objects.back()) == 0);
+        CHECK(painting(last_volume()) == "8");
+        CHECK(colors() == before);
+    }
+
+    SECTION("in another project")
+    {
+        new_project_with_five_extruders();
+        set_colors({"#FF0000", "#111111", "#222222", "#333333", "#444444"});
+        add_cube(1);
+
+        paste();
+
+        REQUIRE(model().objects.size() == 2);
+        CHECK(extruder(*model().objects.back()) == 2);
+        CHECK(painting(last_volume()) == "0C");
+        CHECK(colors() == Strings{"#FF0000", "#0000FF", "#00FF00", "#333333", "#444444"});
+
+        go_back();
+        CHECK(model().objects.size() == 1);
+        CHECK(colors() == Strings{"#FF0000", "#111111", "#222222", "#333333", "#444444"});
+    }
+
+    SECTION("in another printer group")
+    {
+        project_interactor.add_config_container();
+        undo().take_snapshot(UndoSnapshotType::AddConfigContainer);
+        set_colors({"#FF0000", "#111111", "#222222", "#333333", "#444444"});
+
+        paste();
+
+        REQUIRE(model().objects.size() == 2);
+        CHECK(colors().at(0) == "#0000FF");
+        CHECK(colors().at(1) == "#00FF00");
+        CHECK(extruder(*model().objects.back()) == 1);
+        CHECK(painting(last_volume()) == "8");
+    }
 }
 
 TEST_CASE_METHOD(
@@ -647,18 +910,63 @@ TEST_CASE_METHOD(
 
 TEST_CASE_METHOD(
     ModelColorsFixture,
-    "ColorSlicer: a file read without a project has no colors",
+    "ColorSlicer: a file read without a project keeps its extruders",
     "[ModelColors][ColorSlicer]"
 )
 {
-    // The command line with a printer profile: the extruders of the file are not the ones of the printer.
-    const auto model =
+    // The command line with a printer profile.
+    const auto model_of_file =
         Biz::FileLoadingLogic::read_model_from_file(foreign_file().string(), nullptr);
+    REQUIRE(model_of_file.has_value());
+    project_interactor.scene_interactor().add_new_objects(model_of_file->objects);
+    REQUIRE(extruder(last_volume()) == 3);
+    REQUIRE(painting(last_volume()) == "8");
 
-    REQUIRE(model.has_value());
-    const ModelVolume& volume = *model->objects.front()->volumes.front();
-    CHECK(extruder(volume) == 0);
-    CHECK_FALSE(volume.is_mm_painted());
+    SECTION("the printer has them")
+    {
+        Biz::ModelColors::fit_to_extruders(project_interactor);
+        CHECK(extruder(last_volume()) == 3);
+        CHECK(painting(last_volume()) == "8");
+    }
+
+    SECTION("the printer has less, but enough for the colors")
+    {
+        auto config       = workbench.preset_bundle().printer_configs.at(single_extruder_id);
+        config.tool_count = 2;
+        config.tools.resize(2, config.tools.front());
+        REQUIRE(project_interactor.preset_interactor().select_external_printer_config(config));
+        Biz::ModelColors::fit_to_extruders(project_interactor);
+        CHECK(extruder(last_volume()) == 2);
+        CHECK(painting(last_volume()) == "4");
+    }
+
+    SECTION("the printer has one")
+    {
+        select_printer_config(single_extruder_id);
+        Biz::ModelColors::fit_to_extruders(project_interactor);
+        CHECK(extruder(last_volume()) == 0);
+        CHECK_FALSE(last_volume().is_mm_painted());
+    }
+}
+
+TEST_CASE_METHOD(
+    ModelColorsFixture,
+    "ColorSlicer: a 3MF with invalid UUID is loaded",
+    "[ModelColors][ColorSlicer]"
+)
+{
+    std::string text = cube_model("", R"(p:UUID="00000001-not-an-uuid")", "");
+    const std::string ns{R"(xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02")"};
+    text.replace(
+        text.find(ns),
+        ns.size(),
+        ns + R"( xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06")"
+    );
+    const auto path =
+        Biz::FileOpen::Tests::write_zip(temp.path() / "uuid.3mf", {{"3D/3dmodel.model", text}});
+
+    add_cube(1);
+    import({path});
 }
 
 TEST_CASE_METHOD(

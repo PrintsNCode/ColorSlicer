@@ -678,9 +678,9 @@ struct FileColors
 
 /// <summary>
 /// Palette of the file and which of its colors the loaded model really uses.
-/// Empty when the model does not use any color.
+/// Empty when the model does not use any color. The objects of a file with one filament get its extruder.
 /// </summary>
-FileColors collect_used_colors(ColorImportState& color, const Domain::Model& model)
+FileColors collect_used_colors(ColorImportState& color, Domain::Model& model)
 {
     std::vector<bool> used;
     auto mark = [&used](const size_t state) {
@@ -702,6 +702,13 @@ FileColors collect_used_colors(ColorImportState& color, const Domain::Model& mod
                 if (states[state])
                     mark(state);
         }
+
+    // ColorSlicer: a file with one filament assigns it to nothing, it prints everything.
+    if (used.empty() && color.colors.size() == 1) {
+        for (ModelObject* object : model.objects)
+            object->object_settings.items.opt("extruder").set(1);
+        mark(1);
+    }
 
     FileColors result;
     if (used.empty())

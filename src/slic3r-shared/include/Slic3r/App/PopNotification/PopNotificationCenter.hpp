@@ -86,6 +86,7 @@ public:
     void on_file_load_started() override;
     void on_geometry_only_imported() override;
     void on_geometry_and_colors_imported() override;
+    void on_colors_do_not_fit(const std::vector<std::string>& file_names) override;
 
     void on_selected_project_changed(size_t index) override;
 

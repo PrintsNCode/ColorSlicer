@@ -1419,6 +1419,7 @@ void PopNotificationCenter::on_project_will_be_removed(const Domain::SelectionId
 void PopNotificationCenter::on_file_load_started()
 {
     m_notification_list.close_notifications_of_type(PopNotificationType::GeometryOnlyImport);
+    m_notification_list.close_notifications_of_type(PopNotificationType::ColorsInOtherPrinterGroup);
 }
 
 void PopNotificationCenter::on_geometry_only_imported()
@@ -1433,6 +1434,31 @@ void PopNotificationCenter::on_geometry_only_imported()
                 _u8L("Imported geometry only."),
                 // TRN Notification body: settings of a 3MF added to a project were not applied.
                 _u8L("3MF settings ignored to preserve your project.")
+            }
+        },
+        never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_colors_do_not_fit(const std::vector<std::string>& file_names)
+{
+    std::string names;
+    for (const std::string& name : file_names) {
+        names += (names.empty() ? "" : ", ") + name;
+    }
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::ColorsInOtherPrinterGroup,
+            PopNotificationLevel::Regular,
+            10s,
+            PopNotificationLayoutHeaderText{
+                // TRN ColorSlicer notification header: an added model went to a bed of another printer group.
+                _u8L("Added to its own printer group."),
+                fmt::format(
+                    // TRN ColorSlicer notification body. {} is a list of file names, like "dragon.3mf".
+                    fmt::runtime(_u8L("{}: the free extruders are not enough for its colors, so it is on another bed with them.")),
+                    names
+                )
             }
         },
         never_equal_matcher
